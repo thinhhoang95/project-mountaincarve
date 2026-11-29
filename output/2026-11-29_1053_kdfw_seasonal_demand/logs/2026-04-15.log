@@ -1,0 +1,70 @@
+=== pass 1  2026-04-15  (2026-04-14T22:00 -> 2026-04-16 local)  2026-11-29T11:14:15
+11:14:16 INFO KDFW  2026-04-14T22:00:00-05:00 -> 2026-04-16T00:00:00-05:00 local (2026-04-15T03:00:00+00:00 -> 2026-04-16T05:00:00+00:00 UTC)  store: data\adsb\KDFW
+11:14:16 INFO OpenSky user thinhhoangdinh (credentials from D:\project-mountaincarve\opensky.conf)
+11:14:25 INFO [1/26] 2026-04-15T03Z 7464 rows (9s)
+11:14:30 INFO [2/26] 2026-04-15T04Z 4213 rows (5s)
+11:14:35 INFO [3/26] 2026-04-15T05Z 2235 rows (6s)
+11:14:39 INFO [4/26] 2026-04-15T06Z 1074 rows (3s)
+11:14:42 INFO [5/26] 2026-04-15T07Z 1876 rows (4s)
+11:14:47 INFO [6/26] 2026-04-15T08Z 1427 rows (5s)
+11:14:53 INFO [7/26] 2026-04-15T09Z 1164 rows (6s)
+11:14:58 INFO [8/26] 2026-04-15T10Z 4181 rows (5s)
+11:15:05 INFO [9/26] 2026-04-15T11Z 9776 rows (6s)
+11:15:17 INFO [10/26] 2026-04-15T12Z 18954 rows (13s)
+11:15:28 INFO [11/26] 2026-04-15T13Z 31007 rows (11s)
+11:15:43 INFO [12/26] 2026-04-15T14Z 31848 rows (15s)
+11:15:49 INFO [13/26] 2026-04-15T15Z 33995 rows (6s)
+11:16:04 INFO [14/26] 2026-04-15T16Z 35753 rows (15s)
+11:16:14 INFO [15/26] 2026-04-15T17Z 33640 rows (9s)
+11:16:24 INFO [16/26] 2026-04-15T18Z 36448 rows (10s)
+11:16:31 INFO [17/26] 2026-04-15T19Z 37587 rows (7s)
+11:16:37 INFO [18/26] 2026-04-15T20Z 36107 rows (6s)
+11:16:45 INFO [19/26] 2026-04-15T21Z 29204 rows (8s)
+11:16:55 INFO [20/26] 2026-04-15T22Z 29156 rows (10s)
+11:17:03 INFO [21/26] 2026-04-15T23Z 26558 rows (8s)
+11:17:09 INFO [22/26] 2026-04-16T00Z 20718 rows (6s)
+11:17:14 INFO [23/26] 2026-04-16T01Z 21275 rows (5s)
+11:17:18 INFO [24/26] 2026-04-16T02Z 20253 rows (4s)
+11:17:23 INFO [25/26] 2026-04-16T03Z 10083 rows (4s)
+11:17:28 INFO [26/26] 2026-04-16T04Z 7831 rows (5s)
+11:17:28 INFO states: {'downloaded': 26, 'skipped': 0, 'failed': 0, 'rows': 493827}
+11:17:30 INFO demand 2026-04-15: 822 arrivals (6 with entry not observed), 5 hours missing -> data\adsb\KDFW\demand\2026-04-15.parquet
+11:17:30 INFO   by runway: {'13R': 18, '17C': 393, '17L': 33, '17R': 2, '18R': 375, '35L': 1}
+11:17:31 INFO demand 2026-04-16: 231 arrivals (1 with entry not observed), 19 hours missing -> data\adsb\KDFW\demand\2026-04-16.parquet
+11:17:31 INFO   by runway: {'13R': 19, '17C': 124, '18R': 88}
+11:17:31 INFO demand total: 1053 arrivals
+=== pass 2  2026-04-15  (2026-04-14T22:00 -> 2026-04-16 local)  2026-11-29T11:35:18
+11:35:19 INFO KDFW  2026-04-14T22:00:00-05:00 -> 2026-04-16T00:00:00-05:00 local (2026-04-15T03:00:00+00:00 -> 2026-04-16T05:00:00+00:00 UTC)  store: data\adsb\KDFW
+11:35:19 INFO OpenSky user thinhhoangdinh (credentials from D:\project-mountaincarve\opensky.conf)
+11:35:19 INFO [1/26] 2026-04-15T03Z already downloaded
+11:35:19 INFO [2/26] 2026-04-15T04Z already downloaded
+11:35:19 INFO [3/26] 2026-04-15T05Z already downloaded
+11:35:19 INFO [4/26] 2026-04-15T06Z already downloaded
+11:35:19 INFO [5/26] 2026-04-15T07Z already downloaded
+11:35:19 INFO [6/26] 2026-04-15T08Z already downloaded
+11:35:19 INFO [7/26] 2026-04-15T09Z already downloaded
+11:35:19 INFO [8/26] 2026-04-15T10Z already downloaded
+11:35:19 INFO [9/26] 2026-04-15T11Z already downloaded
+11:35:19 INFO [10/26] 2026-04-15T12Z already downloaded
+11:35:19 INFO [11/26] 2026-04-15T13Z already downloaded
+11:35:19 INFO [12/26] 2026-04-15T14Z already downloaded
+11:35:19 INFO [13/26] 2026-04-15T15Z already downloaded
+11:35:19 INFO [14/26] 2026-04-15T16Z already downloaded
+11:35:19 INFO [15/26] 2026-04-15T17Z already downloaded
+11:35:19 INFO [16/26] 2026-04-15T18Z already downloaded
+11:35:19 INFO [17/26] 2026-04-15T19Z already downloaded
+11:35:19 INFO [18/26] 2026-04-15T20Z already downloaded
+11:35:19 INFO [19/26] 2026-04-15T21Z already downloaded
+11:35:19 INFO [20/26] 2026-04-15T22Z already downloaded
+11:35:19 INFO [21/26] 2026-04-15T23Z already downloaded
+11:35:19 INFO [22/26] 2026-04-16T00Z already downloaded
+11:35:19 INFO [23/26] 2026-04-16T01Z already downloaded
+11:35:19 INFO [24/26] 2026-04-16T02Z already downloaded
+11:35:19 INFO [25/26] 2026-04-16T03Z already downloaded
+11:35:19 INFO [26/26] 2026-04-16T04Z already downloaded
+11:35:19 INFO states: {'downloaded': 0, 'skipped': 26, 'failed': 0, 'rows': 0}
+11:35:20 INFO demand 2026-04-15: 822 arrivals (6 with entry not observed), 5 hours missing -> data\adsb\KDFW\demand\2026-04-15.parquet
+11:35:20 INFO   by runway: {'13R': 18, '17C': 393, '17L': 33, '17R': 2, '18R': 375, '35L': 1}
+11:35:20 INFO demand 2026-04-16: 231 arrivals (1 with entry not observed), 19 hours missing -> data\adsb\KDFW\demand\2026-04-16.parquet
+11:35:20 INFO   by runway: {'13R': 19, '17C': 124, '18R': 88}
+11:35:20 INFO demand total: 1053 arrivals
