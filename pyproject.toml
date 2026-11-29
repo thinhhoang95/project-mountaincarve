@@ -1,0 +1,43 @@
+[project]
+name = "mountaincarve"
+version = "0.1.0"
+description = "Emergent TMA arrival procedure design: trail-formation MM over Strangetide 4D trajectories"
+readme = "README.md"
+# The strangetide extension is built as cp313; keep the env on 3.13 until it is rebuilt.
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "numpy>=2.5",
+    "scipy>=1.16",
+    "matplotlib>=3.10",
+]
+
+[project.optional-dependencies]
+# Phase 2 geometry polish (CMA-ES over the few extracted fix coordinates, plan §4.2.3).
+polish = ["cma>=4.0"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.12",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "strangetide: needs the strangetide extension (skipped when it is not linked)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY"]

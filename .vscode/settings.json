@@ -1,0 +1,8 @@
+{
+    "python.defaultInterpreterPath": "${env:USERPROFILE}\\.venvs\\mountaincarve\\Scripts\\python.exe",
+    "python.testing.pytestEnabled": true,
+    "python.testing.pytestArgs": ["tests"],
+    "terminal.integrated.env.windows": {
+        "UV_PROJECT_ENVIRONMENT": "${env:USERPROFILE}\\.venvs\\mountaincarve"
+    }
+}

@@ -1,0 +1,17 @@
+# Environment (.venv is a junction to the env on C:, see README)
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Experiment run artifacts are large; keep the catalog markdown, not the bulk data
+output/**/*.npz
+output/**/*.npy
+output/**/*.parquet
