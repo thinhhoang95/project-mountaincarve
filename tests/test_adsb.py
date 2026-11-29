@@ -52,13 +52,19 @@ def test_explicit_offset_and_bad_order():
 # ------------------------------------------------------------------ states download
 
 
-def test_query_filters_partition_box_and_thinning():
+def test_query_is_simple_filtered_scan():
     req = StatesRequest.around(KDFW, 80.0, sample_s=5)
     sql = build_states_query(T0, req)
     assert f"hour = {T0}" in sql
     assert f"lat BETWEEN {req.lat_min} AND {req.lat_max}" in sql
-    assert "time / 5" in sql and "rn = 1" in sql
-    assert "row_number" not in build_states_query(T0, StatesRequest.around(KDFW, 80.0, sample_s=1))
+    assert "time % 5 = 0" in sql
+    assert "time - lastcontact <= 15" in sql and "onground = false" in sql
+    assert "coalesce(baroaltitude, geoaltitude, 0) <= 9144" in sql  # 30,000 ft default
+    # OpenSky guide: no windows, joins or server-side sorting
+    for heavy in ("OVER", "JOIN", "ORDER BY", "GROUP BY"):
+        assert heavy not in sql.upper()
+    loose = build_states_query(T0, StatesRequest.around(KDFW, 80.0, sample_s=1, ceiling_ft=0))
+    assert "time %" not in loose and "coalesce" not in loose
     assert req.lat_max - KDFW.lat == pytest.approx(80 / 60, abs=1e-3)
 
 
@@ -73,11 +79,16 @@ class FakeRunner:
         if hour in self.fail_hours:
             raise RuntimeError("boom")
         cols = list(reversed(STATES_SCHEMA.names))  # column order must not matter
-        row = {"time": hour + 5, "icao24": "abc123", "callsign": "AAL1  ", "lat": 33.0,
-               "lon": -97.0, "baroaltitude": 1000.0, "geoaltitude": 1010.0, "velocity": 100.0,
-               "heading": 180.0, "vertrate": -5.0, "onground": False, "squawk": "1200",
-               "lastposupdate": hour + 4.5}
-        return cols, [tuple(row[c] for c in cols)] if hour != T0 + 3600 else []
+        rows = [
+            {"time": hour + t, "icao24": icao, "callsign": cs, "lat": 33.0, "lon": -97.0,
+             "baroaltitude": 1000.0, "geoaltitude": 1010.0, "velocity": 100.0, "heading": 180.0}
+            for t, icao, cs in (
+                (20, "abc123", "AAL1  "), (10, "abc123", "AAL1"), (10, "000aaa", "  ")
+            )
+        ]
+        if hour == T0 + 3600:
+            return cols, []
+        return cols, [tuple(r[c] for c in cols) for r in rows]
 
 
 def test_download_skips_current_and_redownloads_on_param_change(tmp_path):
@@ -87,13 +98,16 @@ def test_download_skips_current_and_redownloads_on_param_change(tmp_path):
     runner = FakeRunner(fail_hours={T0 + 7200})
 
     counts = download_states(runner, store, hours, req)
-    assert counts == {"downloaded": 2, "skipped": 0, "failed": 1, "rows": 1}
+    assert counts == {"downloaded": 2, "skipped": 0, "failed": 1, "rows": 3}
     table = pq.read_table(store.states_path(T0))
     assert table.schema.equals(STATES_SCHEMA, check_metadata=False)
-    assert table.column("callsign")[0].as_py() == "AAL1"
+    # sorted locally by (icao24, time); blank callsigns become null
+    assert table.column("icao24").to_pylist() == ["000aaa", "abc123", "abc123"]
+    assert table.column("time").to_pylist() == [T0 + 10, T0 + 10, T0 + 20]
+    assert table.column("callsign").to_pylist() == [None, "AAL1", "AAL1"]
     assert pq.read_table(store.states_path(T0 + 3600)).num_rows == 0  # empty hour is kept
     assert not store.states_path(T0 + 7200).exists()
-    assert read_meta(store.states_path(T0))["request"]["sample_s"] == 5
+    assert read_meta(store.states_path(T0))["request"]["sample_s"] == 10
 
     runner.fail_hours.clear()
     counts = download_states(runner, store, hours, req)

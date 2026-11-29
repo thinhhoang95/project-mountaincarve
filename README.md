@@ -82,8 +82,10 @@ uv run mountaincarve-adsb status   --start 2026-04-01
 
 Naive times are airport-local (`--tz` overrides). Re-running is incremental: hours already
 on disk with the same query parameters are skipped. Useful options: `--radius-nm` (download
-box, default 80), `--sample-s` (default 5 s per aircraft), `--entry-radius-nm` (default 50),
-`--force`, `--data-dir`.
+box, default 60), `--sample-s` (default 10 s per aircraft), `--ceiling-ft` (default 30000),
+`--entry-radius-nm` (default 50), `--force`, `--data-dir`. One hour takes about 30 s. The query
+follows the [OpenSky Trino guide](https://openskynetwork.github.io/opensky-api/trino.html).
+Contact OpenSky before bulk downloads of a week or more.
 
 Data lives under `data/` (gitignored; `$MOUNTAINCARVE_DATA_DIR` overrides). Every partition is UTC:
 

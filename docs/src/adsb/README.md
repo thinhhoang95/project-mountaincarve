@@ -8,23 +8,40 @@ CLI: `uv run mountaincarve-adsb download|demand|status` (also `python -m mountai
 | `airports.py` | **done** | `Airport`, `RunwayEnd` (threshold + true course), `KDFW` (7 runways / 14 ends), `get_airport` |
 | `timewindow.py` | **done** | CLI time parsing (naive = airport-local), half-open UTC window, UTC hour/day enumeration (DST-safe) |
 | `opensky.py` | **done** | `Credentials.discover` (env `OPENSKY_USERNAME`/`OPENSKY_PASSWORD`, then `$OPENSKY_CONF`, then `opensky.conf` in cwd, then repo root; INI `[opensky]` section; password never in `repr`), `TokenProvider` (Keycloak JWT, refresh before expiry), `OpenSkyTrino` (Python `trino` client, retry + backoff), `QueryRunner` protocol |
-| `states.py` | **done** | `StatesRequest` (box around airport, `sample_s`, `max_pos_age_s`), `build_states_query` (one `state_vectors_data4` hour partition, per-aircraft thinning by `row_number`), `download_states` (skip hours already on disk with identical request) |
+| `states.py` | **done** | `StatesRequest` (box around airport, `sample_s`, `ceiling_ft`, `max_pos_age_s`), `build_states_query` (one `state_vectors_data4` hour partition, plain filters only), `download_states` (skip hours already on disk with identical request; stop on auth failure) |
 | `store.py` | **done** | `AdsbStore` paths, atomic parquet writes with JSON provenance in schema metadata, `read_meta` |
 | `demand.py` | **done** | `DemandParams`, `extract_arrivals` (final-approach detection, go-arounds, landing time, entry crossing), `compute_demand_day`, `load_demand` |
 | `cli.py` | **done** | `download` (states, then demand), `demand` (recompute offline), `status`, `--dry-run` |
 
 ## Pipeline
 
-1. **States** (network, `download`): for each UTC hour in the window, query
-   `minio.osky.state_vectors_data4` where `hour = <epoch hour>` and the position lies
-   in a box of `--radius-nm` (default 80) around the aerodrome reference point. Rows with
-   position older than `--max-pos-age-s` (15) are dropped. Each aircraft keeps its latest row per
-   `--sample-s` (5) bucket. All traffic in the box is stored, including departures and overflights.
-   Hours that are not over yet are skipped. Retried on failure; a failed hour is just missing and
-   the next run fetches it.
+1. **States** (network, `download`): one query per UTC hour, kept as simple as the
+   [OpenSky Trino guide](https://openskynetwork.github.io/opensky-api/trino.html) asks
+   (partition filter, plain predicates, no joins, windows or `ORDER BY`):
+   ```sql
+   SELECT time, icao24, trim(callsign), round(lat, 5), round(lon, 5),
+          round(baroaltitude, 1), round(geoaltitude, 1), round(velocity, 1), round(heading, 1)
+   FROM state_vectors_data4
+   WHERE hour = <epoch hour>
+     AND lat BETWEEN .. AND .. AND lon BETWEEN .. AND ..        -- --radius-nm box (60)
+     AND onground = false
+     AND time - lastcontact <= 15 AND time - lastposupdate <= 15 -- no stale vectors
+     AND time % 10 = 0                                          -- --sample-s (10)
+     AND coalesce(baroaltitude, geoaltitude, 0) <= 9144         -- --ceiling-ft (30000)
+   ```
+   State vectors are stored every second, so `time % N = 0` gives one sample per aircraft
+   every N s. The server scans an hour in ~1–10 s of CPU. Wall time is mostly result transfer,
+   so the defaults keep the payload small. On 2026-04-01 13Z this query returned 34 k rows in
+   31 s. The first version (80 NM, 5 s, all columns, window-function thinning) returned
+   106 k rows in 267 s. Both gave the same 88 arrivals and runways, with landing times a median
+   of 1 s apart. The ceiling is safe for KDFW: arrivals cross 50 NM at ≤ 24,000 ft.
+   Rows are sorted locally by (`icao24`, `time`). Hours that are not over yet are skipped.
+   Failures are retried with backoff, and a failed hour is left missing for the next run.
+   A rejected login stops the run. OpenSky allows 2 concurrent queries per user and asks for
+   contact before bulk downloads of a week or more.
 2. **Demand** (offline, runs after `download`, or on its own with `demand`): per UTC day,
    load that day's hours plus `--lookback-h` (2) hours before it, then for each aircraft:
-   - drop `onground` rows and split the track at gaps > 10 min;
+   - drop ground rows (if present) and split the track at gaps > 10 min;
    - a point is on final for a runway end if it is 0–15 km before the threshold, within 300 m
      of the centerline, heading within 20° of the runway course, and below field + 4,500 ft.
      It takes the end with the smallest cross-track, which separates 17C and 17R (365 m apart);
@@ -56,27 +73,23 @@ data/adsb/<ICAO>/
   complete. An hour with no traffic is a zero-row file.
 - Provenance is stored as JSON under schema-metadata key `mountaincarve`
   (`store.read_meta(path)`). States files record `request` (box, `sample_s`,
-  `max_pos_age_s`, `schema_version`), `rows` and `downloaded_at`. An hour is re-downloaded only
+  `max_pos_age_s`, `ceiling_ft`, `schema_version`), `rows` and `downloaded_at`. An hour is re-downloaded only
   if its stored `request` differs from the current one, or with `--force`. Demand files record
   `params`, `arrivals`, `entry_unobserved`, `hours_used`, `hours_missing` and `computed_at`.
 - A local day spans two UTC days (KDFW is UTC−5/−6). Use `demand.load_demand(store, t0, t1)`
   to get the arrivals in any window.
 
-### `states` columns (OpenSky units)
+### `states` columns (OpenSky units; airborne rows only, `schema_version` 2)
 
 | column | type | unit / meaning |
 | :--- | :--- | :--- |
 | `time` | int64 | epoch s (state time) |
 | `icao24` | string | transponder address (hex) |
 | `callsign` | string | stripped, may be null |
-| `lat`, `lon` | float64 | deg WGS84 |
+| `lat`, `lon` | float64 | deg WGS84, rounded to 1e-5 (~1 m) |
 | `baroaltitude`, `geoaltitude` | float64 | m (barometric / GNSS) |
 | `velocity` | float64 | ground speed, m/s |
 | `heading` | float64 | true track, deg |
-| `vertrate` | float64 | m/s |
-| `onground` | bool | surface position report |
-| `squawk` | string | |
-| `lastposupdate` | float64 | epoch s of the position fix |
 
 ### `demand` columns (one row per arrival)
 

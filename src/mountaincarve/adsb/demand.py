@@ -3,7 +3,7 @@
 Per UTC day, the hourly state files of that day (plus a lookback into the previous
 day) are scanned for arrivals with plain geometry, no external flight catalog:
 
-1. Ground rows are dropped and each aircraft's airborne track is split into
+1. Ground rows (if any) are dropped and each aircraft's airborne track is split into
    segments at gaps longer than ``gap_s``.
 2. A point is *on final* for a runway end if it lies up to ``final_len_m`` before the
    threshold, within ``xtrack_max_m`` of the extended centerline, heads within
@@ -231,7 +231,10 @@ def extract_arrivals(df: pd.DataFrame, airport: Airport, p: DemandParams) -> pd.
     """Arrival rows (``DEMAND_SCHEMA`` columns) from a frame of raw state vectors."""
     if df.empty:
         return pd.DataFrame(columns=DEMAND_SCHEMA.names)
-    df = df.loc[(df["onground"] != True) & df["lat"].notna() & df["lon"].notna()]  # noqa: E712
+    keep = df["lat"].notna() & df["lon"].notna()
+    if "onground" in df:  # current downloads are airborne-only and have no such column
+        keep &= df["onground"] != True  # noqa: E712
+    df = df.loc[keep]
     df = df.sort_values(["icao24", "time"], kind="stable").reset_index(drop=True)
     if df.empty:
         return pd.DataFrame(columns=DEMAND_SCHEMA.names)

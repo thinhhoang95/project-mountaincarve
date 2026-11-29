@@ -4,7 +4,7 @@ Examples (times are airport-local unless they carry an offset; ``--end`` is excl
 and defaults to one local day after ``--start``)::
 
     uv run mountaincarve-adsb download --start 2026-04-01
-    uv run mountaincarve-adsb download --start 2026-04-01 --end 2026-04-08 --radius-nm 100
+    uv run mountaincarve-adsb download --start 2026-04-01 --end 2026-04-03 --sample-s 5
     uv run mountaincarve-adsb demand --start 2026-04-01 --entry-radius-nm 40
     uv run mountaincarve-adsb status --start 2026-04-01
 """
@@ -40,10 +40,12 @@ def _window_args(p: argparse.ArgumentParser) -> None:
 
 
 def _states_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--radius-nm", type=float, default=80.0,
-                   help="half-size of the download box around the airport (default: 80)")
-    p.add_argument("--sample-s", type=int, default=5,
-                   help="keep one state per aircraft per N seconds (default: 5; 1 = all)")
+    p.add_argument("--radius-nm", type=float, default=60.0,
+                   help="half-size of the download box around the airport (default: 60)")
+    p.add_argument("--sample-s", type=int, default=10,
+                   help="one state per aircraft every N seconds (default: 10; 1 = all)")
+    p.add_argument("--ceiling-ft", type=int, default=30_000,
+                   help="drop states above this altitude (default: 30000; 0 = no ceiling)")
     p.add_argument("--max-pos-age-s", type=int, default=15,
                    help="drop positions older than N s at the state time (default: 15)")
 
@@ -100,6 +102,11 @@ def _setup(args: argparse.Namespace):
     return airport, t0, t1, store
 
 
+def _states_request(args: argparse.Namespace, airport) -> StatesRequest:
+    return StatesRequest.around(airport, args.radius_nm, sample_s=args.sample_s,
+                                max_pos_age_s=args.max_pos_age_s, ceiling_ft=args.ceiling_ft)
+
+
 def _demand_params(args: argparse.Namespace) -> DemandParams:
     names = {f.name for f in fields(DemandParams)}
     return DemandParams(**{k: v for k, v in vars(args).items() if k in names})
@@ -128,8 +135,7 @@ def _run_demand(args, airport, t0, t1, store) -> None:
 def cmd_download(args: argparse.Namespace) -> int:
     airport, t0, t1, store = _setup(args)
     hours = utc_hours(t0, t1)
-    req = StatesRequest.around(airport, args.radius_nm, sample_s=args.sample_s,
-                               max_pos_age_s=args.max_pos_age_s)
+    req = _states_request(args, airport)
     if args.dry_run:
         todo = [h for h in hours if args.force or not is_current(store, h, req)]
         print(f"{len(hours)} UTC hours in window, {len(todo)} to download; request: {req}")
@@ -166,8 +172,7 @@ def cmd_demand(args: argparse.Namespace) -> int:
 
 def cmd_status(args: argparse.Namespace) -> int:
     airport, t0, t1, store = _setup(args)
-    req = StatesRequest.around(airport, args.radius_nm, sample_s=args.sample_s,
-                               max_pos_age_s=args.max_pos_age_s)
+    req = _states_request(args, airport)
     hours = utc_hours(t0, t1)
     have, stale, missing, rows = [], [], [], 0
     for h in hours:

@@ -1,10 +1,18 @@
 """Hourly download of raw OpenSky state vectors around an airport.
 
-One Trino query per UTC hour against ``state_vectors_data4`` (partition-pruned on
-``hour``), restricted to a lat/lon box around the airport, with stale positions
-dropped and each aircraft thinned to one sample per ``sample_s`` seconds. All
-traffic in the box is kept (arrivals, departures, overflights); arrivals are
-picked out afterwards by :mod:`mountaincarve.adsb.demand`.
+One Trino query per UTC hour against ``state_vectors_data4``, kept deliberately
+simple per the OpenSky Trino guide (https://openskynetwork.github.io/opensky-api/trino.html):
+partition filter on ``hour``, plain column predicates, no joins/windows/ORDER BY.
+
+- box of ``radius_nm`` around the airport, airborne only, below ``ceiling_ft``;
+- stale vectors dropped (``time - lastcontact <= 15`` and position age);
+- one sample per aircraft every ``sample_s`` seconds via ``time % sample_s = 0``
+  (state vectors are stored every second);
+- only the columns demand needs, rounded server-side to shrink the transfer.
+
+The server-side scan of one hour is cheap (~1-10 s CPU); wall time is dominated
+by transferring the result, so payload size is what the defaults minimize.
+Rows are sorted locally (``icao24``, ``time``) before writing.
 """
 
 from __future__ import annotations
@@ -25,10 +33,10 @@ from mountaincarve.adsb.timewindow import UTC, iso_hour
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
-# OpenSky units: lat/lon deg, velocity m/s, heading deg true, vertrate m/s,
-# baro/geo altitude m, time / lastposupdate epoch s.
+# OpenSky units: lat/lon deg (rounded to 1e-5, ~1 m), baro/geo altitude m,
+# velocity (ground speed) m/s, heading deg true, time epoch s.
 STATES_SCHEMA = pa.schema(
     [
         ("time", pa.int64()),
@@ -40,12 +48,21 @@ STATES_SCHEMA = pa.schema(
         ("geoaltitude", pa.float64()),
         ("velocity", pa.float64()),
         ("heading", pa.float64()),
-        ("vertrate", pa.float64()),
-        ("onground", pa.bool_()),
-        ("squawk", pa.string()),
-        ("lastposupdate", pa.float64()),
     ]
 )
+
+# Server-side expression per column (rounding cuts the JSON payload roughly in half).
+_SELECT = {
+    "time": "time",
+    "icao24": "icao24",
+    "callsign": "trim(callsign)",
+    "lat": "round(lat, 5)",
+    "lon": "round(lon, 5)",
+    "baroaltitude": "round(baroaltitude, 1)",
+    "geoaltitude": "round(geoaltitude, 1)",
+    "velocity": "round(velocity, 1)",
+    "heading": "round(heading, 1)",
+}
 
 
 @dataclass(frozen=True)
@@ -56,8 +73,9 @@ class StatesRequest:
     lat_max: float
     lon_min: float
     lon_max: float
-    sample_s: int = 5
+    sample_s: int = 10
     max_pos_age_s: int = 15
+    ceiling_ft: int = 30_000  # 0 disables; KDFW arrivals cross 50 NM at <= ~24,000 ft
     schema_version: int = SCHEMA_VERSION
 
     @classmethod
@@ -74,28 +92,22 @@ class StatesRequest:
 
 
 def build_states_query(hour: int, req: StatesRequest) -> str:
-    cols = ", ".join(STATES_SCHEMA.names)
-    filtered = f"""
-        SELECT {cols}
-        FROM state_vectors_data4
-        WHERE hour = {hour}
-          AND lat BETWEEN {req.lat_min} AND {req.lat_max}
-          AND lon BETWEEN {req.lon_min} AND {req.lon_max}
-          AND lastposupdate IS NOT NULL
-          AND time - lastposupdate <= {req.max_pos_age_s}"""
-    if req.sample_s <= 1:
-        return f"{filtered}\n        ORDER BY icao24, time".strip()
-    # Keep the latest row per aircraft per sample_s bucket (robust to missing seconds).
-    return f"""
-SELECT {cols}
-FROM (
-    SELECT *, row_number() OVER (
-        PARTITION BY icao24, time / {req.sample_s} ORDER BY time DESC) AS rn
-    FROM ({filtered}
-    ) AS f
-) AS s
-WHERE rn = 1
-ORDER BY icao24, time""".strip()
+    cols = ",\n       ".join(f"{expr} AS {name}" for name, expr in _SELECT.items())
+    where = [
+        f"hour = {hour}",
+        f"lat BETWEEN {req.lat_min} AND {req.lat_max}",
+        f"lon BETWEEN {req.lon_min} AND {req.lon_max}",
+        "onground = false",
+        "time - lastcontact <= 15",
+        f"time - lastposupdate <= {req.max_pos_age_s}",
+    ]
+    if req.sample_s > 1:
+        where.append(f"time % {req.sample_s} = 0")
+    if req.ceiling_ft > 0:
+        ceiling_m = round(req.ceiling_ft * 0.3048)
+        where.append(f"coalesce(baroaltitude, geoaltitude, 0) <= {ceiling_m}")
+    clauses = "\n  AND ".join(where)
+    return f"SELECT {cols}\nFROM state_vectors_data4\nWHERE {clauses}"
 
 
 def rows_to_table(columns: list[str], rows: Iterable[tuple]) -> pa.Table:
@@ -104,8 +116,9 @@ def rows_to_table(columns: list[str], rows: Iterable[tuple]) -> pa.Table:
     for row in rows:
         for name, i in zip(STATES_SCHEMA.names, idx, strict=True):
             data[name].append(row[i])
-    data["callsign"] = [c.strip() if isinstance(c, str) else c for c in data["callsign"]]
-    return pa.table(data, schema=STATES_SCHEMA)
+    data["callsign"] = [c.strip() or None if isinstance(c, str) else c for c in data["callsign"]]
+    table = pa.table(data, schema=STATES_SCHEMA)
+    return table.sort_by([("icao24", "ascending"), ("time", "ascending")])
 
 
 def is_current(store: AdsbStore, hour: int, req: StatesRequest) -> bool:
