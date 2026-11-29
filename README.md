@@ -105,6 +105,26 @@ demand = load_demand(AdsbStore(Path("data"), "KDFW"), t0_utc, t1_utc)
 Column definitions, provenance metadata and the detection rules are in
 [docs/src/adsb/README.md](docs/src/adsb/README.md).
 
+## Monitoring dashboard
+
+Pass a `RunRecorder` as the Phase 1 observer and open the dashboard in another shell. It shows
+the grid occupancy and prices, trajectories, cell-transition topology, the extracted chart, the
+plan per wave, convergence, the hyperparameter schedule and sanity checks, live while the run goes.
+
+```powershell
+uv run python scripts/run_phase1_monitored.py --extract       # monitored Phase 1 + Phase 2 extraction
+uv run python -m mountaincarve.monitor --root output         # http://127.0.0.1:8765/
+```
+
+```python
+from mountaincarve.monitor import RunRecorder
+with RunRecorder(out_dir / "monitor" / "phase1", sim=sim) as rec:
+    res = run_phase1(waves, env, sim, observer=rec)
+    rec.log_chart(extract_chart(res, env, sim), "extracted")
+```
+
+Details: [docs/src/monitor/README.md](docs/src/monitor/README.md).
+
 ## Test
 
 ```powershell

@@ -18,6 +18,7 @@ dependencies = [
 
 [project.scripts]
 mountaincarve-adsb = "mountaincarve.adsb.cli:main"
+mountaincarve-monitor = "mountaincarve.monitor.__main__:main"
 
 [project.optional-dependencies]
 # Phase 2 geometry polish (CMA-ES over the few extracted fix coordinates, plan §4.2.3).

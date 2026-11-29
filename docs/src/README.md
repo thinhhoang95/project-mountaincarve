@@ -16,6 +16,7 @@ the plan or has a known limitation it is stated in the module entry or in the su
 | `inner/` | §3 | Per-wave chart-neutral sequencer: edit grammar, CPS, Strangetide adapter, Stage 1 prescreen, candidate generator, CPS beam search with 1-opt; see [inner/README.md](inner/README.md) |
 | `outer/` | §4.1, §5 | Motif archive, annealing schedule, two-stage Phase 1 loop (annealed exploration, then fixed-objective MM on a frozen cohort); see [outer/README.md](outer/README.md) |
 | `chart/` | §4.2 | Phase 2: transition graph and chart extraction, geometry validator, chart-bound sequencer and hand-designed baseline, coordinate polish; see [chart/README.md](chart/README.md) |
+| `monitor/` | - | Live run monitoring: `RunRecorder` (Phase 1 observer writing manifest / event stream / per-iteration snapshots) and a stdlib-HTTP single-page dashboard (grid fields, prices, trajectories, topology, plan preview, convergence, schedule, sanity checks); see [monitor/README.md](monitor/README.md) |
 | `adsb/` | - | OpenSky ADS-B download, arrival demand extraction, and real-data `ArrivalWave` / KDFW 18R environment builder (`waves.py`); see [adsb/README.md](adsb/README.md) |
 
 ## `env.py`

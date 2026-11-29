@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mountaincarve Monitor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">mountaincarve <span>monitor</span></div>
+  <label class="runsel">Run
+    <select id="run-select" aria-label="Run"></select>
+  </label>
+  <span id="status-pill" class="pill">no run</span>
+  <div id="header-stats" class="chips"></div>
+  <label class="toggle"><input type="checkbox" id="follow" checked> Follow live</label>
+</header>
+
+<main class="layout">
+  <section class="panel map-panel">
+    <div class="panel-head">
+      <h2>Airspace grid</h2>
+      <div class="controls" id="map-controls">
+        <label>Field
+          <select id="field">
+            <option value="rho">Occupancy ρ (NM per wave)</option>
+            <option value="w_used">Price wₖ used this iteration</option>
+            <option value="w_next">Price wₖ₊₁ (next iteration)</option>
+            <option value="discount">Trail discount (max w − w)</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <label>Band <select id="band"></select></label>
+        <label class="toggle"><input type="checkbox" id="logscale"> log</label>
+        <label>Color tracks
+          <select id="colorby">
+            <option value="fix">by entry fix</option>
+            <option value="wave">by wave</option>
+            <option value="alt">by altitude</option>
+          </select>
+        </label>
+        <label>View
+          <select id="view">
+            <option value="north">North-up</option>
+            <option value="faf">FAF frame (x→, y↑)</option>
+          </select>
+        </label>
+      </div>
+      <div class="controls overlays">
+        <label class="toggle"><input type="checkbox" id="ov-traj" checked> trajectories</label>
+        <label class="toggle"><input type="checkbox" id="ov-clip"> only in band</label>
+        <label class="toggle"><input type="checkbox" id="ov-topo"> topology graph</label>
+        <label class="toggle"><input type="checkbox" id="ov-chart" checked> Phase 2 chart</label>
+        <label class="toggle"><input type="checkbox" id="ov-live" checked> latest solve</label>
+        <label class="toggle"><input type="checkbox" id="ov-keepout" checked> keep-outs</label>
+        <label class="toggle"><input type="checkbox" id="ov-grid"> cell lines</label>
+        <button id="fit-traffic" class="btn">Fit traffic</button>
+        <button id="reset-view" class="btn">Whole grid</button>
+        <span class="muted">Ctrl+scroll to zoom · drag to pan · hover for values</span>
+      </div>
+    </div>
+    <div class="map-wrap" id="map-wrap">
+      <canvas id="map"></canvas>
+      <div id="map-tip" class="tooltip" hidden></div>
+      <div id="map-legend" class="map-legend"></div>
+    </div>
+    <div class="scrubber">
+      <button id="play" class="btn" title="Play through iterations">▶</button>
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Iteration">
+      <span id="scrub-label" class="muted">no snapshots yet</span>
+      <button id="go-live" class="btn">Live</button>
+    </div>
+  </section>
+
+  <section class="panel checks-panel">
+    <div class="panel-head"><h2>Sanity checks</h2><span class="muted" id="checks-scope"></span></div>
+    <ul id="checks" class="checks"></ul>
+  </section>
+
+  <section class="panel conv-panel">
+    <div class="panel-head"><h2>Outer loop convergence</h2><span class="muted" id="conv-note"></span></div>
+    <div id="stage-legend" class="legend"></div>
+    <div class="smalls" id="conv"></div>
+  </section>
+
+  <section class="panel plan-panel">
+    <div class="panel-head"><h2>Plan preview: incumbent per wave</h2><span class="muted" id="plan-note"></span></div>
+    <div class="table-wrap"><table id="wave-table" class="data"></table></div>
+    <h3>Incomplete / infeasible waves <span class="muted">(reported separately from fuel and delay)</span></h3>
+    <div class="table-wrap"><table id="bad-table" class="data"></table></div>
+  </section>
+
+  <section class="panel sched-panel">
+    <div class="panel-head"><h2>Hyperparameter schedule</h2><span class="muted">planned (dashed) vs run (dots)</span></div>
+    <div id="current-params" class="chips"></div>
+    <div class="smalls" id="sched"></div>
+  </section>
+
+  <section class="panel detail-panel">
+    <div class="panel-head"><h2 id="detail-title">Wave detail</h2><span class="muted" id="detail-note">click a wave in the plan table</span></div>
+    <div class="table-wrap"><table id="flight-table" class="data"></table></div>
+    <div class="detail-charts">
+      <div><h3>FAF sequence (nominal ○ → planned ●)</h3><div id="faf-timeline"></div></div>
+      <div><h3>Altitude vs distance to FAF</h3><div id="alt-profile"></div></div>
+      <div><h3>CAS vs distance to FAF</h3><div id="cas-profile"></div></div>
+    </div>
+  </section>
+
+  <section class="panel config-panel">
+    <div class="panel-head"><h2>Configuration</h2></div>
+    <div id="config" class="kv-groups"></div>
+  </section>
+
+  <section class="panel p2-panel">
+    <div class="panel-head"><h2>Phase 2 charts &amp; result tables</h2>
+      <label>Chart <select id="chart-select"></select></label></div>
+    <div id="p2"></div>
+  </section>
+
+  <section class="panel events-panel">
+    <div class="panel-head"><h2>Event feed</h2><span class="muted" id="events-note"></span></div>
+    <ol id="events" class="events"></ol>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

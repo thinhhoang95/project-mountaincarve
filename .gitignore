@@ -15,6 +15,9 @@ dist/
 output/**/*.npz
 output/**/*.npy
 output/**/*.parquet
+# Monitor run streams (dashboard data); manifest.json stays as the run record
+output/**/monitor/**/events.jsonl
+output/**/monitor/**/snapshots/
 
 # Downloaded data (ADS-B store etc.); layout in docs/src/adsb/README.md
 data/

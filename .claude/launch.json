@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "monitor",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", ". .\\scripts\\env.ps1 | Out-Null; uv run --no-sync python -m mountaincarve.monitor --root output --port 8765"],
+      "port": 8765
+    }
+  ]
+}
