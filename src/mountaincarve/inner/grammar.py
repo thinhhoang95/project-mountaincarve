@@ -3,6 +3,24 @@
 Each aircraft gets a short chain of at most ``MAX_TOKENS`` edits; a deterministic
 stabilized join onto the extended final (``-x`` in the FAF frame) is appended
 after the last token.
+
+Activation semantics (as implemented by ``inner.simulator.build_edit_geometry``):
+
+* One nominal clock: ground speed is estimated from the chain's descent CAS, and
+  ``t_start`` is seconds on that clock from the aircraft's wave entry.
+* ``Speed`` sets a single constant descent CAS for the whole rollout; ``t_start``
+  must be ``0``. A ``Speed`` with ``t_start != 0`` makes the geometry invalid
+  (Strangetide has no per-leg "change speed at this station" primitive: a leg
+  speed window is a crossing constraint with anticipated deceleration, and cannot
+  raise speed).
+* ``Vector`` / ``Arc`` start at ``max(t_start, time the previous token
+  completed)``; a token whose ``t_start`` has already passed starts as soon as
+  the previous one finishes. The effective starts are reported in
+  ``EditGeometry.token_start_s`` (one entry per token, ``0.0`` for ``Speed``).
+  A token whose start lies beyond the reference leg is invalid.
+* ``StabilizedJoin.s_join_nm`` is the length of stabilized final actually flown
+  before the FAF (|y| small, track on the inbound course); the compiler places
+  the JOIN node ``join_lead_nm`` further upstream to absorb the fly-by turn.
 """
 
 from __future__ import annotations
@@ -20,7 +38,7 @@ JOIN_MIN_DIST_NM = 4.0
 
 @dataclass(frozen=True)
 class Speed:
-    t_start: float  # s after wave entry of this aircraft
+    t_start: float  # s after wave entry; must be 0 (constant descent CAS, see module docstring)
     cas_kt: float
 
 

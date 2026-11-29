@@ -1,7 +1,8 @@
-"""Candidate edit-chain generator (50% Motif Archive + 50% exploratory, plan §3.3, §5)."""
+"""Candidate edit-chain generator (<=50% Motif Archive + quota'd exploratory, plan §3.3, §5)."""
 
 from __future__ import annotations
 
+from itertools import zip_longest
 from typing import Protocol
 
 import numpy as np
@@ -38,28 +39,36 @@ def generate_candidates(
     n_candidates: int = 40,
     expanded: bool = False,
 ) -> list[EditChain]:
-    """Generate ``M`` candidate ``EditChain``s roughly targeting ``dt_req_s`` delay.
+    """Generate up to ``n_candidates`` ``EditChain``s roughly targeting ``dt_req_s`` delay.
 
-    First half recycles motifs from ``motif_archive`` for ``(entry_fix, delay_bucket)``;
-    second half enumerates/samples fresh ``SPEED``, ``VECTOR``, and ``ARC`` edits.
+    The budget is split by explicit family quotas (no first-come-first-served starvation):
+    recycled motifs take at most 50%; the rest goes to the nominal chain, a small core of
+    join/speed chains, and guaranteed shares of 1-token VECTOR, 1-token ARC and 2-token
+    chains. Unused quota and the remainder are filled by random exploratory edits.
+    Motifs come first in the returned list, then the nominal chain.
     """
     if rng is None:
         rng = np.random.default_rng(0)
+    if n_candidates < 1:
+        return []
 
     seen: set[EditChain] = set()
     out: list[EditChain] = []
 
-    def add(ch: EditChain) -> None:
-        if ch not in seen:
-            seen.add(ch)
-            out.append(ch)
+    def add(ch: EditChain) -> bool:
+        if ch in seen:
+            return False
+        seen.add(ch)
+        out.append(ch)
+        return True
 
-    # 1. Recycled motifs first (up to 50% of budget)
-    if motif_archive is not None:
-        half = max(8, n_candidates // 2)
+    # 1. Recycled motifs (at most 50% of the budget; none when the budget is one slot)
+    half = n_candidates // 2
+    if motif_archive is not None and half > 0:
         for ch in motif_archive.query(flight.entry_fix, dt_req_s, limit=half):
+            if len(out) >= half:
+                break
             add(ch)
-        # Also pull neighboring delay buckets for smooth coverage
         if len(out) < half:
             for offset in (-30.0, 30.0):
                 for ch in motif_archive.query(flight.entry_fix, dt_req_s + offset, limit=4):
@@ -67,24 +76,27 @@ def generate_candidates(
                         break
                     add(ch)
 
-    # 2. Always include nominal, extended-downwind joins, and clean 1-token SPEED edits
+    # 2. The nominal chain is always present
     add(EditChain())
-    for sj in (6.0, 9.0, 12.0, 16.0, 20.0) if (dt_req_s > 40.0 or expanded) else (6.0, 9.0):
-        add(EditChain(join=StabilizedJoin(s_join_nm=sj, intercept_deg=30.0)))
+
+    # 3. Build each fresh family as an ordered pool (priority order, rng-deterministic)
+    def join(sj: float, inc: float = 30.0) -> StabilizedJoin:
+        return StabilizedJoin(s_join_nm=sj, intercept_deg=inc)
+
+    core: list[EditChain] = []
+    sjs = (6.0, 9.0, 12.0, 16.0, 20.0) if (dt_req_s > 40.0 or expanded) else (6.0, 9.0)
+    for sj in sjs:
+        core.append(EditChain(join=join(sj)))
     for d_cas in SPEED_DELTAS_KT:
         cas = _snap_cas(flight.entry_cas_kt + d_cas)
-        add(EditChain(tokens=(Speed(0.0, cas),)))
+        core.append(EditChain(tokens=(Speed(0.0, cas),)))
         if d_cas <= -20 and (dt_req_s > 50.0 or expanded):
             for sj in (10.0, 15.0, 20.0):
-                add(EditChain(tokens=(Speed(0.0, cas),), join=StabilizedJoin(s_join_nm=sj, intercept_deg=30.0)))
+                core.append(EditChain(tokens=(Speed(0.0, cas),), join=join(sj)))
 
-    # 3. Deterministic structured VECTOR & ARC candidates scaled to dt_req_s
     # Rule of thumb: at ~300 kt GS (~0.083 NM/s), 1 NM extra track ~= 12 s delay.
-    # For a dogleg of angle delta and leg dist d, extra distance is roughly d * (1 - cos(delta)) * 1.3.
     t_starts = (20.0, 60.0, 110.0) if not expanded else (15.0, 45.0, 85.0, 130.0)
     join_dists = (4.0, 6.0, 8.0) if not expanded else (4.0, 6.0, 8.0, 11.0)
-
-    # Pick leg lengths biased toward dt_req_s
     if dt_req_s <= 20.0:
         dists = (3.0, 5.0, 7.0)
         angles = (-30, -20, 20, 30, -45, 45)
@@ -94,65 +106,90 @@ def generate_candidates(
     else:
         dists = (8.0, 11.0, 14.5)
         angles = (-90, -60, -45, 45, 60, 90)
-
     if expanded:
         dists = (4.0, 8.0, 12.0, 15.0)
         angles = VECTOR_DELTAS_DEG
 
-    # 1-token VECTOR
-    for ang in angles:
-        d = dists[int(rng.integers(0, len(dists)))]
-        ts = t_starts[int(rng.integers(0, len(t_starts)))]
-        sj = join_dists[int(rng.integers(0, len(join_dists)))]
-        add(
-            EditChain(
-                tokens=(Vector(ts, float(ang), float(d)),),
-                join=StabilizedJoin(s_join_nm=sj, intercept_deg=30.0),
-            )
-        )
+    def pick(seq: tuple[float, ...]) -> float:
+        return seq[int(rng.integers(0, len(seq)))]
 
-    # 1-token ARC (constant-radius RF)
+    vec: list[EditChain] = []
+    for d in dists:  # every angle once per leg length, so early picks span the angles
+        for ang in angles:
+            vec.append(
+                EditChain(
+                    tokens=(Vector(pick(t_starts), float(ang), float(d)),),
+                    join=join(pick(join_dists)),
+                )
+            )
+
     arc_radii = (3.5, 5.0)
     arc_sweeps = (-60.0, -35.0, 35.0, 60.0) if dt_req_s < 80.0 else (-90.0, -60.0, 60.0, 90.0)
-    for sw in arc_sweeps:
-        rad = arc_radii[int(rng.integers(0, len(arc_radii)))]
-        ts = t_starts[int(rng.integers(0, len(t_starts)))]
-        add(EditChain(tokens=(Arc(ts, rad, sw),)))
+    arcs: list[EditChain] = []
+    for rad in arc_radii:
+        for sw in arc_sweeps:
+            arcs.append(EditChain(tokens=(Arc(pick(t_starts), rad, sw),)))
 
-    # 2-token VECTOR + VECTOR (dogleg / trombone extension for large delays > 70 s)
+    two_vv: list[EditChain] = []
     if dt_req_s > 60.0 or expanded:
         for ang1 in (-90.0, -60.0, 60.0, 90.0):
             for d1 in (10.0, 14.0):
-                if len(out) >= n_candidates:
-                    break
-                # Turn out then parallel/back
                 ang2 = -ang1 if abs(ang1) == 90.0 else (-45.0 if ang1 > 0 else 45.0)
-                add(
+                two_vv.append(
                     EditChain(
                         tokens=(Vector(30.0, ang1, d1), Vector(140.0, ang2, d1)),
-                        join=StabilizedJoin(s_join_nm=6.0, intercept_deg=30.0),
+                        join=join(6.0),
                     )
                 )
-
-    # 2-token SPEED + VECTOR (high-signal combo for larger delays or speedups)
     slow_cas = _snap_cas(flight.entry_cas_kt - 25.0)
     fast_cas = _snap_cas(flight.entry_cas_kt + 20.0)
     target_cas = slow_cas if dt_req_s > 15.0 else fast_cas
-    for ang in (-90, -60, -45, 45, 60, 90):
-        for d in (dists[-1], dists[len(dists) // 2]):
-            if len(out) >= n_candidates:
-                break
-            ts = t_starts[int(rng.integers(0, len(t_starts)))]
-            sj = join_dists[int(rng.integers(0, len(join_dists)))]
+    two_sv: list[EditChain] = []
+    for d in (dists[-1], dists[len(dists) // 2]):
+        for ang in (-90, -60, -45, 45, 60, 90):
             inc = float(JOIN_INTERCEPT_DEG[int(rng.integers(0, len(JOIN_INTERCEPT_DEG)))])
-            add(
+            two_sv.append(
                 EditChain(
-                    tokens=(Speed(0.0, target_cas), Vector(ts, float(ang), float(d))),
-                    join=StabilizedJoin(s_join_nm=sj, intercept_deg=inc),
+                    tokens=(
+                        Speed(0.0, target_cas),
+                        Vector(pick(t_starts), float(ang), float(d)),
+                    ),
+                    join=join(pick(join_dists), inc),
                 )
             )
+    two: list[EditChain] = []  # interleaved so both 2-token kinds get early slots
+    for a, b in zip_longest(two_vv, two_sv):
+        two.extend(c for c in (a, b) if c is not None)
 
-    # Fill any remaining budget with random exploratory 1- and 2-token edits
+    # 4. Quotas over the budget left after motifs and the nominal chain
+    remaining = n_candidates - len(out)
+    if remaining > 0:
+        min_vec = 4 if n_candidates >= 24 else 1
+        min_arc = 2 if n_candidates >= 24 else 1
+        q_vec = min(max(min_vec, int(0.30 * remaining)), remaining)
+        q_arc = min(max(min_arc, int(0.15 * remaining)), remaining - q_vec)
+        q_two = int(0.20 * remaining)
+        q_core = int(0.25 * remaining)
+        excess = q_vec + q_arc + q_two + q_core - remaining
+        if excess > 0:  # shrink core first, then the 2-token share
+            cut = min(excess, q_core)
+            q_core -= cut
+            q_two = max(0, q_two - (excess - cut))
+
+        pools = [(vec, q_vec), (arcs, q_arc), (two, q_two), (core, q_core)]
+        for pool, quota in pools:
+            taken = 0
+            for ch in pool:
+                if taken >= quota or len(out) >= n_candidates:
+                    break
+                taken += int(add(ch))
+        for pool, _ in pools:  # unused quota spills over in the same family order
+            for ch in pool:
+                if len(out) >= n_candidates:
+                    break
+                add(ch)
+
+    # 5. Fill any remaining budget with random exploratory 1- and 2-token edits
     attempts = 0
     while len(out) < n_candidates and attempts < n_candidates * 4:
         attempts += 1
@@ -163,18 +200,8 @@ def generate_candidates(
         inc = float(JOIN_INTERCEPT_DEG[int(rng.integers(0, len(JOIN_INTERCEPT_DEG)))])
         if rng.random() < 0.5:
             cas = _snap_cas(flight.entry_cas_kt + float(rng.choice(SPEED_DELTAS_KT)))
-            add(
-                EditChain(
-                    tokens=(Speed(0.0, cas), Vector(ts, ang, d)),
-                    join=StabilizedJoin(s_join_nm=sj, intercept_deg=inc),
-                )
-            )
+            add(EditChain(tokens=(Speed(0.0, cas), Vector(ts, ang, d)), join=join(sj, inc)))
         else:
-            add(
-                EditChain(
-                    tokens=(Vector(ts, ang, d),),
-                    join=StabilizedJoin(s_join_nm=sj, intercept_deg=inc),
-                )
-            )
+            add(EditChain(tokens=(Vector(ts, ang, d),), join=join(sj, inc)))
 
     return out[:n_candidates]

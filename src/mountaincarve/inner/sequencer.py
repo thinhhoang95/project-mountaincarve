@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 
 from mountaincarve.env import (
+    FAF_SPACING_TOL_S,
     ArrivalFlight,
     ArrivalWave,
     FeasibilityReport,
@@ -17,6 +19,7 @@ from mountaincarve.env import (
     WakeClass,
     check_trajectory_against_scheduled,
     check_wave_feasibility,
+    count_crossings_against,
     flight_ops_cost,
     wave_occupancy,
     wave_ops_cost,
@@ -54,6 +57,7 @@ class SequencerConfig:
     n_1opt_flights: int = 2
     disable_prescreen: bool = False  # True for full-candidate calibration
     seed: int = 0
+    n_alternatives: int = 3  # verified candidates (distinct FAF times) kept per expansion
 
 
 @dataclass(frozen=True)
@@ -73,6 +77,13 @@ class WaveSolution:
     n_sim_calls: int = 0
 
 
+class _Cand(NamedTuple):
+    traj: Trajectory4D
+    chain: EditChain
+    cost: float
+    drho: NDArray[np.float64]
+
+
 @dataclass
 class _BeamState:
     scheduled_ids: list[str]
@@ -80,8 +91,31 @@ class _BeamState:
     chains: dict[str, EditChain]
     cost: float
     f_score: float  # g(state) + admissible heuristic h(state) for fair cross-subset beam ranking
-    drho: NDArray[np.float64]
     unscheduled: dict[str, int]  # flight_id -> FCFS rank (1-based)
+
+
+_ALT_MIN_DT_S = 5.0  # kept alternatives must differ in FAF time by at least this much
+
+
+def _crossing_exclude_nm(env: TmaEnvironment) -> float:
+    """Final-box exclusion used by ``wave_ops_cost`` (keeps incremental and full counts equal)."""
+    return env.faf_gate.min_stabilized_nm + 0.5
+
+
+def _realized_order(trajs: dict[str, Trajectory4D]) -> tuple[str, ...]:
+    """Flight ids sorted by realized FAF time (ties by id)."""
+    return tuple(sorted(trajs, key=lambda fid: (trajs[fid].faf_time_s, fid)))
+
+
+def _realized_cps_violations(
+    trajs: dict[str, Trajectory4D], fcfs_rank: dict[str, int], cps: int
+) -> list[str]:
+    """Flights whose realized FAF rank is farther than ``cps`` from their FCFS rank."""
+    out = []
+    for pos, fid in enumerate(_realized_order(trajs), start=1):
+        if abs(pos - fcfs_rank[fid]) > cps:
+            out.append(f"{fid}: realized FAF rank {pos} vs FCFS rank {fcfs_rank[fid]} (cps={cps})")
+    return out
 
 
 def _evaluate_flight_candidates(
@@ -100,8 +134,16 @@ def _evaluate_flight_candidates(
     widening_log: list[WideningEvent],
     *,
     extra_chains: list[EditChain] | None = None,
-) -> tuple[tuple[Trajectory4D, EditChain, float, NDArray[np.float64]] | None, int]:
-    """2-stage candidate evaluation with tiered widening on failure (plan §3.3 step 3)."""
+    t_floor_s: float | None = None,
+    t_ceil_s: float | None = None,
+    n_keep: int = 1,
+) -> tuple[list[_Cand], int]:
+    """2-stage candidate evaluation with tiered widening on failure (plan §3.3 step 3).
+
+    ``t_floor_s`` / ``t_ceil_s`` bound the realized FAF time (separation floor from the flights
+    that must land before, ceiling from those that must land after). Returns up to ``n_keep``
+    verified candidates ordered by cost, with FAF times at least ``_ALT_MIN_DT_S`` apart.
+    """
     dt_req = max(0.0, t_slot_s - nom_info.t_nom_s)
     chains = generate_candidates(
         flight,
@@ -120,33 +162,60 @@ def _evaluate_flight_candidates(
 
     has_w = weights is not None and bool(np.any(weights > 0.0))
     n_sims = 0
+    sched_trajs = [tr for tr, _ in scheduled]
+    use_cross = env.cost_weights.w_cross > 0.0 and bool(sched_trajs)
+    excl_nm = _crossing_exclude_nm(env)
 
-    def pick_best(
-        cand_chains: list[EditChain],
-    ) -> tuple[Trajectory4D, EditChain, float, NDArray[np.float64]] | None:
+    def pick_best(cand_chains: list[EditChain]) -> list[_Cand]:
         nonlocal n_sims
         if not cand_chains:
-            return None
+            return []
         trajs = sim.simulate_chains_batch(flight, cand_chains, wind)
         n_sims += len(cand_chains)
-        best: tuple[Trajectory4D, EditChain, float, NDArray[np.float64]] | None = None
+        ok_cands: list[_Cand] = []
         for ch, tr in zip(cand_chains, trajs, strict=True):
+            if t_floor_s is not None and tr.faf_time_s < t_floor_s - FAF_SPACING_TOL_S:
+                continue
+            if t_ceil_s is not None and tr.faf_time_s > t_ceil_s + FAF_SPACING_TOL_S:
+                continue
             ok, _ = check_trajectory_against_scheduled(tr, flight.wake, scheduled, env)
             if not ok:
                 continue
             dr = env.grid.occupancy(tr.xyz)
-            f_cost = flight_ops_cost(tr, nom_info.t_nom_s, env.cost_weights)
+            n_cross = (
+                count_crossings_against(
+                    tr,
+                    sched_trajs,
+                    vertical_thresh_ft=env.vertical_sep_ft,
+                    exclude_final_nm=excl_nm,
+                )
+                if use_cross
+                else 0
+            )
+            f_cost = flight_ops_cost(tr, nom_info.t_nom_s, env.cost_weights, n_cross)
             if has_w and weights is not None:
                 f_cost += float(np.vdot(weights, dr))
-            if best is None or f_cost < best[2]:
-                best = (tr, ch, f_cost, dr)
-        return best
+            ok_cands.append(_Cand(tr, ch, f_cost, dr))
+        ok_cands.sort(key=lambda c: c.cost)
+        kept: list[_Cand] = []
+        for c in ok_cands:
+            if all(abs(c.traj.faf_time_s - k.traj.faf_time_s) >= _ALT_MIN_DT_S for k in kept):
+                kept.append(c)
+            if len(kept) >= n_keep:
+                break
+        return kept
 
     if cfg.disable_prescreen:
         res = pick_best(chains)
-        if res is None:
+        if not res:
             widening_log.append(
-                WideningEvent(wave_id, flight.flight_id, tier=3, recovered=False, reason="all candidates failed (prescreen disabled)")
+                WideningEvent(
+                    wave_id,
+                    flight.flight_id,
+                    tier=3,
+                    recovered=False,
+                    reason="all candidates failed (prescreen disabled)",
+                )
             )
         return res, n_sims
 
@@ -159,22 +228,28 @@ def _evaluate_flight_candidates(
         env,
         weights,
         eta_tol_s=cfg.eta_tol_s,
-        allow_earlier_than_slot=(len(scheduled) == 0),
+        t_floor_s=t_floor_s,
     )
 
     # Stage 2: Top-K survivors
     top_chains = [r.chain for r in survivors[: cfg.top_k]]
     best = pick_best(top_chains)
-    if best is not None:
+    if best:
         return best, n_sims
 
     # Tier 1 widening: remaining Stage 1 survivors
     rem_chains = [r.chain for r in survivors[cfg.top_k :]]
     if rem_chains:
         best = pick_best(rem_chains)
-        if best is not None:
+        if best:
             widening_log.append(
-                WideningEvent(wave_id, flight.flight_id, tier=1, recovered=True, reason="recovered in remaining Stage-1 survivors")
+                WideningEvent(
+                    wave_id,
+                    flight.flight_id,
+                    tier=1,
+                    recovered=True,
+                    reason="recovered in remaining Stage-1 survivors",
+                )
             )
             return best, n_sims
 
@@ -203,12 +278,18 @@ def _evaluate_flight_candidates(
         env,
         weights,
         eta_tol_s=cfg.widened_eta_tol_s,
-        allow_earlier_than_slot=(len(scheduled) == 0),
+        t_floor_s=t_floor_s,
     )
     best = pick_best([r.chain for r in exp_surv[: max(16, cfg.top_k * 3)]])
-    if best is not None:
+    if best:
         widening_log.append(
-            WideningEvent(wave_id, flight.flight_id, tier=2, recovered=True, reason="recovered in Tier-2 relaxed+expanded batch")
+            WideningEvent(
+                wave_id,
+                flight.flight_id,
+                tier=2,
+                recovered=True,
+                reason="recovered in Tier-2 relaxed+expanded batch",
+            )
         )
         return best, n_sims
 
@@ -221,7 +302,7 @@ def _evaluate_flight_candidates(
             reason=f"terminal failure after Tier-2 widening (dt_req={dt_req:.1f}s)",
         )
     )
-    return None, n_sims
+    return [], n_sims
 
 
 def solve_wave(
@@ -234,7 +315,14 @@ def solve_wave(
     config: SequencerConfig | None = None,
     incumbent_chains: dict[str, EditChain] | None = None,
 ) -> WaveSolution:
-    """Solve a single arrival wave using CPS beam search + 1-opt refinement (plan §3.3)."""
+    """Solve a single arrival wave using CPS beam search + 1-opt refinement (plan §3.3).
+
+    Beam placement forces every flight to land after everything already scheduled, so the
+    realized FAF order equals the placement order. 1-opt keeps each flight between its realized
+    neighbours and accepts a swap only if the wave stays feasible and the full objective
+    (``J_ops`` incl. crossings, plus the occupancy term) strictly drops. Acceptance re-checks
+    the realized FAF rank of every flight against its FCFS rank (``|diff| <= cps``).
+    """
     cfg = config or SequencerConfig()
     rng = np.random.default_rng(cfg.seed)
     noms = sim.get_wave_nominals(wave)
@@ -256,14 +344,12 @@ def solve_wave(
             chains={},
             cost=0.0,
             f_score=0.0,
-            drho=env.grid.zeros(),
             unscheduled=dict(fcfs_rank),
         )
     ]
 
     nom_fuel_cost = {
-        fid: env.cost_weights.w_fuel * max(0.0, noms[fid].nominal_traj.fuel_kg)
-        for fid in fcfs_ids
+        fid: env.cost_weights.w_fuel * max(0.0, noms[fid].nominal_traj.fuel_kg) for fid in fcfs_ids
     }
 
     def _heuristic_and_feasible(
@@ -271,7 +357,7 @@ def solve_wave(
         trajs_map: dict[str, Trajectory4D],
         unsched: dict[str, int],
     ) -> float | None:
-        """Admissible lower bound on remaining unscheduled flights; None if any flight is already unreachable."""
+        """Admissible lower bound on remaining unscheduled flights; None if any is unreachable."""
         h = 0.0
         for uid in unsched:
             uf = flights_by_id[uid]
@@ -300,7 +386,10 @@ def solve_wave(
                 flight = flights_by_id[fid]
                 info = noms[fid]
                 leaders = [
-                    (state.trajs[pid].faf_time_s, env.time_sep(flights_by_id[pid].wake, flight.wake))
+                    (
+                        state.trajs[pid].faf_time_s,
+                        env.time_sep(flights_by_id[pid].wake, flight.wake),
+                    )
                     for pid in state.scheduled_ids
                 ]
                 t_sep = separation_time(leaders)
@@ -309,8 +398,14 @@ def solve_wave(
                     continue
                 # Target nominal when t_sep <= t_nom so uncontested flights fly cleanly
                 t_target = max(t_slot, info.t_nom_s) if t_sep <= info.t_nom_s else t_slot
-                extra = [incumbent_chains[fid]] if incumbent_chains and fid in incumbent_chains else None
-                res, n_s = _evaluate_flight_candidates(
+                extra = (
+                    [incumbent_chains[fid]]
+                    if incumbent_chains and fid in incumbent_chains
+                    else None
+                )
+                # Must land after everything already scheduled (realized order = placement order)
+                floor = t_sep if math.isfinite(t_sep) else None
+                cands, n_s = _evaluate_flight_candidates(
                     wave.wave_id,
                     flight,
                     info,
@@ -325,33 +420,32 @@ def solve_wave(
                     rng,
                     widening_log,
                     extra_chains=extra,
+                    t_floor_s=floor,
+                    n_keep=max(1, cfg.n_alternatives),
                 )
                 total_sims += n_s
-                if res is None:
-                    continue
-                tr, ch, f_cost, dr = res
                 new_unsched = dict(state.unscheduled)
                 del new_unsched[fid]
-                new_trajs = dict(state.trajs)
-                new_trajs[fid] = tr
                 new_sched = [*state.scheduled_ids, fid]
-                h_rem = _heuristic_and_feasible(new_sched, new_trajs, new_unsched)
-                if h_rem is None:
-                    continue
-                new_chains = dict(state.chains)
-                new_chains[fid] = ch
-                new_g = state.cost + f_cost
-                next_beam.append(
-                    _BeamState(
-                        scheduled_ids=new_sched,
-                        trajs=new_trajs,
-                        chains=new_chains,
-                        cost=new_g,
-                        f_score=new_g + h_rem,
-                        drho=state.drho + dr,
-                        unscheduled=new_unsched,
+                for cand in cands:
+                    new_trajs = dict(state.trajs)
+                    new_trajs[fid] = cand.traj
+                    h_rem = _heuristic_and_feasible(new_sched, new_trajs, new_unsched)
+                    if h_rem is None:
+                        continue
+                    new_chains = dict(state.chains)
+                    new_chains[fid] = cand.chain
+                    new_g = state.cost + cand.cost
+                    next_beam.append(
+                        _BeamState(
+                            scheduled_ids=new_sched,
+                            trajs=new_trajs,
+                            chains=new_chains,
+                            cost=new_g,
+                            f_score=new_g + h_rem,
+                            unscheduled=new_unsched,
+                        )
                     )
-                )
 
         if not next_beam:
             beam = []
@@ -378,7 +472,17 @@ def solve_wave(
     best_state = beam[0]
     trajs = dict(best_state.trajs)
     chains = dict(best_state.chains)
-    seq_order = tuple(best_state.scheduled_ids)
+
+    def _objective(tm: dict[str, Trajectory4D]) -> float:
+        """Full true objective: ``J_ops`` (with crossings) + occupancy term."""
+        return wave_ops_cost(tm, nom_times, env) + float(
+            np.vdot(w_arr, wave_occupancy(tm, env.grid))
+        )
+
+    def _wave_ok(tm: dict[str, Trajectory4D]) -> bool:
+        return check_wave_feasibility(wave, tm, env).feasible and not _realized_cps_violations(
+            tm, fcfs_rank, cfg.cps
+        )
 
     # Step 4: 1-opt local refinement pass over top 2-3 highest-cost aircraft
     if cfg.run_1opt and len(trajs) >= 2:
@@ -393,13 +497,23 @@ def solve_wave(
             flight = flights_by_id[fid]
             info = noms[fid]
             others = [(trajs[oid], flights_by_id[oid].wake) for oid in trajs if oid != fid]
-            # Target its current slot (or slightly earlier/later)
             cur_tr = trajs[fid]
-            cur_dr = env.grid.occupancy(cur_tr.xyz)
-            cur_total = flight_ops_cost(cur_tr, info.t_nom_s, env.cost_weights) + float(
-                np.vdot(w_arr, cur_dr)
+            # Keep the flight between its realized neighbours
+            order = _realized_order(trajs)
+            pos = order.index(fid)
+            floor = separation_time(
+                (trajs[p].faf_time_s, env.time_sep(flights_by_id[p].wake, flight.wake))
+                for p in order[:pos]
             )
-            res, n_s = _evaluate_flight_candidates(
+            ceil = min(
+                (
+                    trajs[s].faf_time_s - env.time_sep(flight.wake, flights_by_id[s].wake)
+                    for s in order[pos + 1 :]
+                ),
+                default=math.inf,
+            )
+            cur_total = _objective(trajs)
+            cands, n_s = _evaluate_flight_candidates(
                 wave.wave_id,
                 flight,
                 info,
@@ -414,15 +528,28 @@ def solve_wave(
                 rng,
                 widening_log,
                 extra_chains=[chains[fid]],
+                t_floor_s=floor if math.isfinite(floor) else None,
+                t_ceil_s=ceil if math.isfinite(ceil) else None,
+                n_keep=max(1, cfg.n_alternatives),
             )
             total_sims += n_s
-            if res is not None:
-                new_tr, new_ch, new_fc, _new_dr = res
-                if new_fc + 1e-6 < cur_total:
-                    trajs[fid] = new_tr
-                    chains[fid] = new_ch
+            for cand in cands:
+                trial = dict(trajs)
+                trial[fid] = cand.traj
+                if _wave_ok(trial) and _objective(trial) + 1e-6 < cur_total:
+                    trajs = trial
+                    chains[fid] = cand.chain
+                    break
 
     rep = check_wave_feasibility(wave, trajs, env)
+    seq_order = _realized_order(trajs)
+    cps_viol = _realized_cps_violations(trajs, fcfs_rank, cfg.cps)
+    if cps_viol:
+        rep = replace(
+            rep,
+            feasible=False,
+            reasons=(*rep.reasons, *(f"CPS realized-order violation: {v}" for v in cps_viol)),
+        )
     drho = wave_occupancy(trajs, env.grid)
     j_ops = wave_ops_cost(trajs, nom_times, env) if rep.feasible else math.inf
     surr = surrogate_cost(j_ops, w_arr, drho) if rep.feasible else math.inf

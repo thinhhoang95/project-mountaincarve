@@ -10,19 +10,20 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
 
 from mountaincarve.env import (
+    FAF_SPACING_TOL_S,
     ArrivalFlight,
     TmaEnvironment,
     Trajectory4D,
     WakeClass,
     WindSpec,
-    check_keep_outs,
     check_trajectory_against_scheduled,
+    flight_ops_cost,
 )
 from mountaincarve.inner.grammar import EditChain
 from mountaincarve.inner.simulator import (
@@ -63,21 +64,66 @@ def _analytic_xyz(
     return np.column_stack([xy[:, 0], xy[:, 1], z])
 
 
+FLOOR_MARGIN_S = 12.0  # estimate-error allowance on the hard-floor early cut
+CORNER_FACTOR = 0.996  # flown length / sharp-polyline length (fly-by rounding, measured ~0.99)
+_MIN_PROFILE_SAMPLES = 8
+
+
+@dataclass(frozen=True)
+class NominalProfile:
+    """Time-to-go versus distance-to-go along the flight's simulated nominal rollout."""
+
+    d_nm: NDArray[np.float64]  # distance to the FAF, ascending
+    ttg_s: NDArray[np.float64]  # time to the FAF, ascending with ``d_nm``
+    gs_far_nm_s: float  # ground speed over the farthest ~8 NM (used to extrapolate)
+
+    def time_to_go_s(self, dist_nm: float) -> float:
+        if dist_nm <= self.d_nm[-1]:
+            return float(np.interp(dist_nm, self.d_nm, self.ttg_s))
+        return float(self.ttg_s[-1] + (dist_nm - self.d_nm[-1]) / self.gs_far_nm_s)
+
+
+def nominal_profile(nom_info: NominalFlightInfo) -> NominalProfile | None:
+    """Build the time-to-go profile from the cached nominal trajectory (None if unusable)."""
+    tr = nom_info.nominal_traj
+    if not tr.strangetide_feasible or len(tr.t_s) < _MIN_PROFILE_SAMPLES:
+        return None
+    seg = np.hypot(np.diff(tr.xyz[:, 0]), np.diff(tr.xyz[:, 1]))
+    d = float(np.sum(seg)) - np.r_[0.0, np.cumsum(seg)]
+    ttg = tr.t_s[-1] - tr.t_s
+    d, ttg = d[::-1], ttg[::-1]  # ascending distance
+    keep = np.r_[True, np.diff(d) > 1e-9]
+    d, ttg = d[keep], ttg[keep]
+    if len(d) < 2 or d[-1] < 5.0 or ttg[-1] <= 0.0:
+        return None
+    far = d > d[-1] - 8.0
+    span_t = float(ttg[far].max() - ttg[far].min())
+    span_d = float(d[far].max() - d[far].min())
+    gs_far = span_d / span_t if span_t > 1.0 and span_d > 0.5 else d[-1] / ttg[-1]
+    return NominalProfile(d_nm=d, ttg_s=ttg, gs_far_nm_s=max(0.04, gs_far))
+
+
 def estimate_faf_time_s(
     flight: ArrivalFlight,
     geom: EditGeometry,
     nom_info: NominalFlightInfo,
     nom_length_nm: float,
+    profile: NominalProfile | None = None,
 ) -> float:
-    """Fast analytical FAF ETA estimate calibrated to the flight's nominal rollout."""
+    """Fast analytical FAF ETA estimate from the flight's nominal time-to-go profile.
+
+    Speed and altitude schedules in the rollout are functions of distance to go, so extra
+    path inserted by an edit is flown at the nominal's upstream ground speed while the
+    approach part (last ~10 NM) keeps the nominal timing. ``Speed`` edits are ignored:
+    in the rollout a CAS edit moves the FAF time by only a few seconds.
+    ``nom_length_nm`` is only used by the constant-speed fallback (unusable nominal).
+    """
+    prof = profile if profile is not None else nominal_profile(nom_info)
+    length = geom.total_length_nm * CORNER_FACTOR
+    if prof is not None:
+        return flight.entry_time_s + prof.time_to_go_s(length)
     nom_dur = max(60.0, nom_info.t_nom_s - flight.entry_time_s)
-    nom_gs_nm_s = max(0.04, nom_length_nm / nom_dur)
-    # Speed edits affect the upper descent segment (~30% sensitivity due to fixed approach decel)
-    cas_ratio = geom.target_cas_kt / max(150.0, flight.entry_cas_kt)
-    eff_gs_nm_s = nom_gs_nm_s * (0.70 + 0.30 * cas_ratio)
-    # Account for fly-by turn rounding on multi-waypoint edits (~3% shorter than sharp polyline)
-    corner_factor = 0.965 if len(geom.nodes) > 4 else 1.0
-    return flight.entry_time_s + (geom.total_length_nm * corner_factor) / max(0.035, eff_gs_nm_s)
+    return flight.entry_time_s + length / max(0.04, nom_length_nm / nom_dur)
 
 
 def prescreen_candidates(
@@ -89,11 +135,23 @@ def prescreen_candidates(
     weights: NDArray[np.float64] | None = None,
     *,
     eta_tol_s: float = 25.0,
-    allow_earlier_than_slot: bool = False,
+    t_floor_s: float | None = None,
+    allow_earlier_than_slot: bool | None = None,
 ) -> tuple[list[PrescreenResult], list[PrescreenResult]]:
-    """Run Stage 1 pre-screen on ``chains``; returns ``(survivors_sorted, rejected)``."""
+    """Run Stage 1 pre-screen on ``chains``; returns ``(survivors_sorted, rejected)``.
+
+    ``t_slot_s`` is the ranking target. ``t_floor_s`` is the hard separation floor: a
+    candidate is rejected early only when its estimate is below the floor by more than
+    ``FLOOR_MARGIN_S``; arriving before ``t_slot_s`` but after the floor is never
+    penalized. ``t_floor_s=None`` means no floor, hence no early-side cut. The late-side
+    cut (``eta_err > eta_tol_s``) always applies. ``allow_earlier_than_slot`` is a
+    deprecated alias: ``True`` = no floor, ``False`` = ``t_floor_s = t_slot_s``.
+    """
+    if t_floor_s is None and allow_earlier_than_slot is not None:
+        t_floor_s = None if allow_earlier_than_slot else t_slot_s
     nom_geom = build_edit_geometry(flight, EditChain(), env.faf_gate)
     nom_len = max(1.0, nom_geom.total_length_nm)
+    profile = nominal_profile(nom_info)
     target_faf_alt = 0.5 * (env.faf_gate.alt_min_ft + env.faf_gate.alt_max_ft)
     cw = env.cost_weights
     has_weights = weights is not None and bool(np.any(weights > 0.0))
@@ -122,7 +180,7 @@ def prescreen_candidates(
 
         xyz = _analytic_xyz(geom, flight.entry_alt_ft, target_faf_alt)
         kz_hit = any(kz.violated_by(xyz) for kz in env.keep_outs)
-        est_t = estimate_faf_time_s(flight, geom, nom_info, nom_len)
+        est_t = estimate_faf_time_s(flight, geom, nom_info, nom_len, profile)
         eta_err = est_t - t_slot_s
 
         # Approximate fuel proportional to path length + nominal fuel
@@ -131,19 +189,20 @@ def prescreen_candidates(
         est_ops = cw.w_fuel * est_fuel + cw.w_delay * est_delay + cw.w_tok * ch.n_tokens
 
         grid_cost = float(np.vdot(weights, env.grid.occupancy(xyz))) if has_weights else 0.0
-        # Penalize arriving earlier than a hard separation slot much more than slightly late
-        early_pen = 6.0 * max(0.0, -eta_err) if not allow_earlier_than_slot else 0.0
-        score = est_ops + grid_cost + early_pen + 0.35 * max(0.0, eta_err)
+        # Earlier than the slot is fine (less delay); only lateness is penalized for ranking
+        score = est_ops + grid_cost + 0.35 * max(0.0, eta_err)
 
         passed = True
         reason = ""
-        early_tol = eta_tol_s if allow_earlier_than_slot else min(12.0, eta_tol_s * 0.5)
         if kz_hit:
             passed = False
             reason = "keep-out polygon"
-        elif (eta_err < -early_tol) or (eta_err > eta_tol_s):
+        elif t_floor_s is not None and est_t < t_floor_s - FLOOR_MARGIN_S:
             passed = False
-            reason = f"eta_err={eta_err:+.1f}s outside [-{early_tol:.1f}, +{eta_tol_s:.1f}]s"
+            reason = f"early: est {est_t - t_floor_s:+.1f}s vs floor"
+        elif eta_err > eta_tol_s:
+            passed = False
+            reason = f"late: eta_err={eta_err:+.1f}s > +{eta_tol_s:.1f}s"
 
         res = PrescreenResult(
             chain=ch,
@@ -179,6 +238,37 @@ class PrescreenCalibration:
     false_rejection_rate: float  # fraction of true-feasible candidates rejected by Stage 1
     topk_miss: bool  # True if feasible candidates existed but none were in Stage 1 top-K
     mean_eta_abs_err_s: float
+    # Truly feasible candidates rejected by Stage 1, by reason: keep-out/early/late/invalid.
+    false_rejections_by_reason: dict[str, int] = field(default_factory=dict)
+    # Whether the lowest-real-cost truly feasible candidate passed Stage 1 / is in the top-K.
+    # ``None`` when no candidate is truly feasible.
+    best_feasible_survived: bool | None = None
+    best_feasible_in_topk: bool | None = None
+    mean_eta_signed_err_s: float = math.nan  # mean of (estimate - simulated), s
+    floor_s: float = math.nan  # separation floor used (nan = none)
+
+
+def floor_from_scheduled(
+    scheduled: Sequence[tuple[Trajectory4D, WakeClass]],
+    wake: WakeClass,
+    t_slot_s: float,
+    env: TmaEnvironment,
+) -> float | None:
+    """Hard FAF floor: latest leader at or before the slot plus its wake time separation."""
+    floors = [
+        tr.faf_time_s + env.time_sep(w, wake)
+        for tr, w in scheduled
+        if math.isfinite(tr.faf_time_s) and tr.faf_time_s <= t_slot_s
+    ]
+    return max(floors) if floors else None
+
+
+def _reject_category(r: PrescreenResult) -> str:
+    if not r.geom.valid:
+        return "invalid"
+    if r.keepout_hit:
+        return "keep-out"
+    return "early" if r.reject_reason.startswith("early") else "late"
 
 
 def calibrate_prescreen(
@@ -194,35 +284,58 @@ def calibrate_prescreen(
     *,
     eta_tol_s: float = 25.0,
     top_k: int = 6,
+    t_floor_s: float | None = None,
 ) -> PrescreenCalibration:
-    """Verify every candidate in Strangetide to measure Stage 1 false-rejection rate."""
+    """Verify every candidate in Strangetide to measure Stage 1 false-rejection rate.
+
+    Uses the production Stage 1 call (same ``eta_tol_s``/floor). When ``t_floor_s`` is
+    ``None`` the floor is derived from ``scheduled`` leaders (``floor_from_scheduled``).
+    "Truly feasible" = passes ``check_trajectory_against_scheduled`` and arrives no earlier
+    than the same floor (minus the separation tolerance).
+    """
+    if t_floor_s is None:
+        t_floor_s = floor_from_scheduled(scheduled, flight.wake, t_slot_s, env)
     survivors, rejected = prescreen_candidates(
-        flight, chains, nom_info, t_slot_s, env, weights, eta_tol_s=eta_tol_s
+        flight, chains, nom_info, t_slot_s, env, weights, eta_tol_s=eta_tol_s, t_floor_s=t_floor_s
     )
-    all_ordered = [r.chain for r in survivors] + [r.chain for r in rejected]
-    est_times = [r.est_faf_time_s for r in survivors] + [r.est_faf_time_s for r in rejected]
+    ordered = survivors + rejected
     n_surv = len(survivors)
+    has_w = weights is not None and bool(np.any(weights > 0.0))
 
-    trajs = sim.simulate_chains_batch(flight, all_ordered, wind)
-    n_true_feas = 0
-    n_feas_surv = 0
-    n_feas_topk = 0
+    trajs = sim.simulate_chains_batch(flight, [r.chain for r in ordered], wind)
+    n_true_feas = n_feas_surv = n_feas_topk = 0
     eta_errs: list[float] = []
+    signed: list[float] = []
+    by_reason: dict[str, int] = {}
+    best_idx: int | None = None
+    best_cost = math.inf
 
-    for idx, (tr, est_t) in enumerate(zip(trajs, est_times, strict=True)):
-        if tr.strangetide_feasible and math.isfinite(est_t):
-            eta_errs.append(abs(tr.faf_time_s - est_t))
+    for idx, (tr, res) in enumerate(zip(trajs, ordered, strict=True)):
+        if tr.strangetide_feasible and math.isfinite(res.est_faf_time_s):
+            eta_errs.append(abs(tr.faf_time_s - res.est_faf_time_s))
+            signed.append(res.est_faf_time_s - tr.faf_time_s)
         ok, _ = check_trajectory_against_scheduled(tr, flight.wake, scheduled, env)
-        if ok:
-            n_true_feas += 1
-            if idx < n_surv:
-                n_feas_surv += 1
-            if idx < min(n_surv, top_k):
+        if ok and t_floor_s is not None and tr.faf_time_s < t_floor_s - FAF_SPACING_TOL_S:
+            ok = False
+        if not ok:
+            continue
+        n_true_feas += 1
+        cost = flight_ops_cost(tr, nom_info.t_nom_s, env.cost_weights)
+        if has_w and weights is not None:
+            cost += float(np.vdot(weights, env.grid.occupancy(tr.xyz)))
+        if cost < best_cost:
+            best_cost, best_idx = cost, idx
+        if idx < n_surv:
+            n_feas_surv += 1
+            if idx < top_k:
                 n_feas_topk += 1
+        else:
+            cat = _reject_category(res)
+            by_reason[cat] = by_reason.get(cat, 0) + 1
 
     frr = 0.0 if n_true_feas == 0 else (n_true_feas - n_feas_surv) / n_true_feas
     return PrescreenCalibration(
-        n_total=len(all_ordered),
+        n_total=len(ordered),
         n_prescreen_passed=n_surv,
         n_true_feasible=n_true_feas,
         n_feasible_in_prescreen=n_feas_surv,
@@ -230,4 +343,9 @@ def calibrate_prescreen(
         false_rejection_rate=float(frr),
         topk_miss=(n_true_feas > 0 and n_feas_topk == 0),
         mean_eta_abs_err_s=float(np.mean(eta_errs)) if eta_errs else math.nan,
+        false_rejections_by_reason=by_reason,
+        best_feasible_survived=None if best_idx is None else best_idx < n_surv,
+        best_feasible_in_topk=None if best_idx is None else best_idx < min(n_surv, top_k),
+        mean_eta_signed_err_s=float(np.mean(signed)) if signed else math.nan,
+        floor_s=math.nan if t_floor_s is None else float(t_floor_s),
     )

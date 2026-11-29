@@ -1,0 +1,4990 @@
+{
+  "output_dir": "D:\\project-mountaincarve\\output\\2026-11-29_1612_kdfw_18r_m0_m1_cap12",
+  "entry_capture_nm": 12.0,
+  "waves": {
+    "burst_00_KDFW_18R_w012_burst": {
+      "kind": "burst",
+      "n_flights": 7
+    },
+    "burst_01_KDFW_18R_w134_burst": {
+      "kind": "burst",
+      "n_flights": 5
+    },
+    "burst_02_KDFW_18R_w020_burst": {
+      "kind": "burst",
+      "n_flights": 7
+    },
+    "nominal_00_KDFW_18R_w026_nominal": {
+      "kind": "nominal",
+      "n_flights": 7
+    },
+    "nominal_01_KDFW_18R_w144_nominal": {
+      "kind": "nominal",
+      "n_flights": 7
+    },
+    "nominal_02_KDFW_18R_w242_nominal": {
+      "kind": "nominal",
+      "n_flights": 6
+    }
+  },
+  "policies": {
+    "Free (single solve)": {
+      "burst_00_KDFW_18R_w012_burst": {
+        "complete": false,
+        "j_ops": null,
+        "fuel_kg": null,
+        "mean_delay_s": null,
+        "delays_s": [],
+        "first_reason": "missing 7 flights; aa88d2-1763572429: terminal failure after Tier-2 widening (dt_req=163.4s)"
+      },
+      "burst_01_KDFW_18R_w134_burst": {
+        "complete": true,
+        "j_ops": 1174.5769009159196,
+        "fuel_kg": 827.8506389712638,
+        "mean_delay_s": 4.896834925954113,
+        "delays_s": [
+          0.0,
+          0.0,
+          0.0,
+          24.484174629770564,
+          0.0
+        ],
+        "first_reason": "-"
+      },
+      "burst_02_KDFW_18R_w020_burst": {
+        "complete": false,
+        "j_ops": null,
+        "fuel_kg": null,
+        "mean_delay_s": null,
+        "delays_s": [],
+        "first_reason": "missing 7 flights; a0d561-1763579883: terminal failure after Tier-2 widening (dt_req=266.6s)"
+      },
+      "nominal_00_KDFW_18R_w026_nominal": {
+        "complete": true,
+        "j_ops": 1972.5319474492512,
+        "fuel_kg": 1210.369745273645,
+        "mean_delay_s": 17.824971635772012,
+        "delays_s": [
+          0.0,
+          21.603555586270772,
+          103.17124586413331,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "first_reason": "-"
+      },
+      "nominal_01_KDFW_18R_w144_nominal": {
+        "complete": true,
+        "j_ops": 2060.0724532537643,
+        "fuel_kg": 1087.5691062665355,
+        "mean_delay_s": 41.19079495116463,
+        "delays_s": [
+          0.0,
+          33.785339668136544,
+          23.681575460792146,
+          9.929466253977921,
+          125.06429951656855,
+          61.78462501377771,
+          34.09025874489953
+        ],
+        "first_reason": "-"
+      },
+      "nominal_02_KDFW_18R_w242_nominal": {
+        "complete": true,
+        "j_ops": 1293.18431658391,
+        "fuel_kg": 900.7567129210001,
+        "mean_delay_s": 6.380844851434442,
+        "delays_s": [
+          9.346226859271951,
+          28.938842249334698,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "first_reason": "-"
+      }
+    },
+    "Phase 1 (lam_final=0)": {
+      "burst_00_KDFW_18R_w012_burst": {
+        "complete": false,
+        "j_ops": null,
+        "fuel_kg": null,
+        "mean_delay_s": null,
+        "delays_s": [],
+        "first_reason": "missing 7 flights; a1427f-1763572962: terminal failure after Tier-2 widening (dt_req=147.4s)"
+      },
+      "burst_01_KDFW_18R_w134_burst": {
+        "complete": true,
+        "j_ops": 1147.7173532994293,
+        "fuel_kg": 823.6851326761389,
+        "mean_delay_s": 3.87096274977207,
+        "delays_s": [
+          0.0,
+          0.0,
+          0.0,
+          19.35481374886035,
+          0.0
+        ],
+        "first_reason": "-"
+      },
+      "burst_02_KDFW_18R_w020_burst": {
+        "complete": true,
+        "j_ops": 2479.3261308607644,
+        "fuel_kg": 1225.6750110279245,
+        "mean_delay_s": 62.72867807931805,
+        "delays_s": [
+          0.0,
+          37.53965112908918,
+          166.38604970147549,
+          55.24045717750312,
+          0.0,
+          74.91367715417766,
+          105.0209113929809
+        ],
+        "first_reason": "-"
+      },
+      "nominal_00_KDFW_18R_w026_nominal": {
+        "complete": true,
+        "j_ops": 1900.886731139934,
+        "fuel_kg": 1174.5805725263272,
+        "mean_delay_s": 9.172015106057788,
+        "delays_s": [
+          0.0,
+          5.0908238254679645,
+          59.11328191693656,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "first_reason": "-"
+      },
+      "nominal_01_KDFW_18R_w144_nominal": {
+        "complete": true,
+        "j_ops": 1857.3862336396783,
+        "fuel_kg": 1047.152301112692,
+        "mean_delay_s": 27.16513643114154,
+        "delays_s": [
+          0.0,
+          33.785339668136544,
+          13.22989845652478,
+          0.0,
+          102.61531945883462,
+          34.61929907095964,
+          5.906098363535193
+        ],
+        "first_reason": "-"
+      },
+      "nominal_02_KDFW_18R_w242_nominal": {
+        "complete": true,
+        "j_ops": 1259.015377254948,
+        "fuel_kg": 893.9933392692037,
+        "mean_delay_s": 10.558004220638244,
+        "delays_s": [
+          9.346226859271951,
+          41.56740628694945,
+          0.0,
+          0.0,
+          12.43439217760806,
+          0.0
+        ],
+        "first_reason": "-"
+      }
+    },
+    "Phase 1 (lam_final=12)": {
+      "burst_00_KDFW_18R_w012_burst": {
+        "complete": false,
+        "j_ops": null,
+        "fuel_kg": null,
+        "mean_delay_s": null,
+        "delays_s": [],
+        "first_reason": "missing 7 flights; a1427f-1763572962: terminal failure after Tier-2 widening (dt_req=147.4s)"
+      },
+      "burst_01_KDFW_18R_w134_burst": {
+        "complete": true,
+        "j_ops": 1194.914538609997,
+        "fuel_kg": 831.2713140390988,
+        "mean_delay_s": 5.152429942786421,
+        "delays_s": [
+          0.0,
+          0.0,
+          2.704446048026057,
+          19.35481374886035,
+          3.7028899170456953
+        ],
+        "first_reason": "-"
+      },
+      "burst_02_KDFW_18R_w020_burst": {
+        "complete": true,
+        "j_ops": 2741.668612024482,
+        "fuel_kg": 1272.3581570268361,
+        "mean_delay_s": 71.83909095215675,
+        "delays_s": [
+          4.16332206936454,
+          44.17238553600487,
+          0.0,
+          257.4864494035754,
+          92.03056826317152,
+          0.0,
+          105.0209113929809
+        ],
+        "first_reason": "-"
+      },
+      "nominal_00_KDFW_18R_w026_nominal": {
+        "complete": true,
+        "j_ops": 1904.554702646234,
+        "fuel_kg": 1163.2485440326273,
+        "mean_delay_s": 9.172015106057788,
+        "delays_s": [
+          0.0,
+          5.0908238254679645,
+          59.11328191693656,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "first_reason": "-"
+      },
+      "nominal_01_KDFW_18R_w144_nominal": {
+        "complete": true,
+        "j_ops": 1858.2928151193096,
+        "fuel_kg": 1047.0119203678842,
+        "mean_delay_s": 27.26484711918337,
+        "delays_s": [
+          0.0,
+          33.785339668136544,
+          13.22989845652478,
+          0.0,
+          102.61531945883462,
+          34.61929907095964,
+          6.604073179827992
+        ],
+        "first_reason": "-"
+      },
+      "nominal_02_KDFW_18R_w242_nominal": {
+        "complete": true,
+        "j_ops": 1430.575315335806,
+        "fuel_kg": 893.2060743887268,
+        "mean_delay_s": 6.929915660786567,
+        "delays_s": [
+          0.0,
+          26.34628674573696,
+          0.0,
+          0.0,
+          15.233207218982443,
+          0.0
+        ],
+        "first_reason": "-"
+      }
+    },
+    "Extracted chart (turn_in_node)": {
+      "burst_00_KDFW_18R_w012_burst": {
+        "complete": false,
+        "j_ops": null,
+        "fuel_kg": null,
+        "mean_delay_s": null,
+        "delays_s": [],
+        "first_reason": "beam emptied at step 5/7: aab396-1763572786: placing it leaves a later flight without a legal slot",
+        "fallback_audit_feasible": false,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": null
+      },
+      "burst_01_KDFW_18R_w134_burst": {
+        "complete": true,
+        "j_ops": 1760.8704274221677,
+        "fuel_kg": 966.252509408856,
+        "mean_delay_s": 57.94905573510823,
+        "delays_s": [
+          46.04839325604394,
+          37.00155293687078,
+          71.80034930801526,
+          60.61005869197709,
+          74.2849244826341
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "aa4322-1773846386": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.431292067218303,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a4ee2e-1773846466": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 0.016535334619910757,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ad385f-1773846631": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 6.0573738041641745,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a10bbc-1773846745": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 5.018945688476121,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9a404-1773846909": {
+            "branch_id": "SW_B1",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 1.5858710473007271,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "burst_02_KDFW_18R_w020_burst": {
+        "complete": true,
+        "j_ops": 2879.7797838445836,
+        "fuel_kg": 1038.5554572166366,
+        "mean_delay_s": 95.35469777409021,
+        "delays_s": [
+          21.221756635851875,
+          65.21872430643623,
+          109.79071886643055,
+          85.4676040790797,
+          124.46779625270665,
+          126.12269804138396,
+          135.19358623674248
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a32056-1763579631": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 2.196528543728503,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a283ed-1763579720": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 0.1698798686097332,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a70c67-1763579794": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.43268487477270373,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a0d561-1763579883": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.7619588419694372,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a38c64-1763580053": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.020548468891482482,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "acdd1b-1763580127": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 2.404551895719807,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "aa883e-1763580219": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 3.605639348094924,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_00_KDFW_18R_w026_nominal": {
+        "complete": true,
+        "j_ops": 2365.917080876353,
+        "fuel_kg": 1286.9317289753744,
+        "mean_delay_s": 53.236700181045585,
+        "delays_s": [
+          30.720449007012576,
+          203.56788919659527,
+          0.0,
+          37.05383579473914,
+          34.64369270664292,
+          32.803131725421736,
+          33.86790283690743
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "abb3b6-1763586818": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.42360559135524256,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a32bf3-1763587007": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7650595940426597,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9af3e-1763587207": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 1.239436262766499,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ab34a7-1763587118": {
+            "branch_id": "SW_B1",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 3.823292086403632,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a704f9-1763587331": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7437348191493591,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a0d374-1763587414": {
+            "branch_id": "SW_B1",
+            "kind": "node",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 2.401295262868799,
+            "turn_in_node": "SW_B12A",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9d44c-1763587630": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 4.654595802251801,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_01_KDFW_18R_w144_nominal": {
+        "complete": true,
+        "j_ops": 2490.5352353267263,
+        "fuel_kg": 1078.1703730917507,
+        "mean_delay_s": 62.12998687952149,
+        "delays_s": [
+          30.580943306442123,
+          62.92010227859021,
+          55.57810480489297,
+          19.191125212852285,
+          146.1445816389387,
+          73.69900573978862,
+          46.79604517514554
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a555c3-1773860488": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7505393630941923,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a59d63-1773860568": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 6.178454074281596e-13,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a07f46-1773860929": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 9.799927620383997,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "accd13-1773861007": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 7.16373716185424,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a6ec56-1773861112": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 0.0068190097486481634,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a32893-1773861202": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.26794391074042245,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "780a3f-1773861290": {
+            "branch_id": "SW_B1",
+            "kind": "node",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 2.3859502733442794,
+            "turn_in_node": "SW_B12A",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_02_KDFW_18R_w242_nominal": {
+        "complete": true,
+        "j_ops": 1645.3187751455944,
+        "fuel_kg": 975.7109742265529,
+        "mean_delay_s": 25.511977879893493,
+        "delays_s": [
+          18.343272025291526,
+          65.97697236098224,
+          37.80586110702677,
+          0.0,
+          30.945761786060416,
+          0.0
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a21c4c-1778684413": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 9.808448162726398,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "adc65e-1778684549": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7639820503343967,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "0d0d92-1778684814": {
+            "branch_id": "SW_B1",
+            "kind": "node",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 4.038664846401082,
+            "turn_in_node": "SW_B12A",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "acf486-1778684721": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.3672751085296051,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ac6445-1778684918": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.024466187404672237,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "aa2311-1778685210": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 2.1375411956357942e-13,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      }
+    },
+    "Extracted chart (turn_in_distance)": {
+      "burst_00_KDFW_18R_w012_burst": {
+        "complete": false,
+        "j_ops": null,
+        "fuel_kg": null,
+        "mean_delay_s": null,
+        "delays_s": [],
+        "first_reason": "beam emptied at step 5/7: aab396-1763572786: placing it leaves a later flight without a legal slot",
+        "fallback_audit_feasible": false,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": null
+      },
+      "burst_01_KDFW_18R_w134_burst": {
+        "complete": true,
+        "j_ops": 1572.9072050970628,
+        "fuel_kg": 913.2997805777923,
+        "mean_delay_s": 39.94765660256942,
+        "delays_s": [
+          0.0,
+          37.00155293687078,
+          36.130532486298875,
+          60.61005869197709,
+          65.99613889770035
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "aa4322-1773846386": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.431292067218303,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a4ee2e-1773846466": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 0.016535334619910757,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ad385f-1773846631": {
+            "branch_id": "SW_B0",
+            "kind": "distance",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 6.0573738041641745,
+            "turn_in_node": "",
+            "turn_in_leg": "SW_B02->SW_B03",
+            "turn_in_fraction": 0.75
+          },
+          "a10bbc-1773846745": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 5.018945688476121,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9a404-1773846909": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 3.9891054507338644,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "burst_02_KDFW_18R_w020_burst": {
+        "complete": true,
+        "j_ops": 2905.3271687649963,
+        "fuel_kg": 1046.887795269562,
+        "mean_delay_s": 96.9942260471842,
+        "delays_s": [
+          21.221756635851875,
+          65.21872430643623,
+          113.68118654189061,
+          85.4676040790797,
+          128.43919616282437,
+          126.12269804138396,
+          138.80841656282269
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a32056-1763579631": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 2.196528543728503,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a283ed-1763579720": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 0.1698798686097332,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a70c67-1763579794": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.43268487477270373,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a0d561-1763579883": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.7619588419694372,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a38c64-1763580053": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.020548468891482482,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "acdd1b-1763580127": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 2.404551895719807,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "aa883e-1763580219": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 3.605639348094924,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_00_KDFW_18R_w026_nominal": {
+        "complete": true,
+        "j_ops": 2586.263686552933,
+        "fuel_kg": 1214.7944431014548,
+        "mean_delay_s": 62.044689852521756,
+        "delays_s": [
+          30.720449007012576,
+          203.56788919659527,
+          6.6775088277211125,
+          37.05383579473914,
+          50.54497876587402,
+          32.803131725421736,
+          72.94503565028845
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "abb3b6-1763586818": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.42360559135524256,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a32bf3-1763587007": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7650595940426597,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9af3e-1763587207": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 1.239436262766499,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ab34a7-1763587118": {
+            "branch_id": "SW_B1",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 3.823292086403632,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a704f9-1763587331": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7437348191493591,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a0d374-1763587414": {
+            "branch_id": "SW_B0",
+            "kind": "distance",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.003258261835712753,
+            "turn_in_node": "",
+            "turn_in_leg": "SW_B02->SW_B03",
+            "turn_in_fraction": 0.75
+          },
+          "a9d44c-1763587630": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 4.654595802251801,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_01_KDFW_18R_w144_nominal": {
+        "complete": true,
+        "j_ops": 2532.002430907367,
+        "fuel_kg": 1091.6317176367302,
+        "mean_delay_s": 64.79721078767967,
+        "delays_s": [
+          30.580943306442123,
+          62.92010227859021,
+          55.57810480489297,
+          19.191125212852285,
+          164.815148996046,
+          73.69900573978862,
+          46.79604517514554
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a555c3-1773860488": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7505393630941923,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a59d63-1773860568": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 6.178454074281596e-13,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a07f46-1773860929": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 9.799927620383997,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "accd13-1773861007": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 7.16373716185424,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a6ec56-1773861112": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 0.0068190097486481634,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a32893-1773861202": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.26794391074042245,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "780a3f-1773861290": {
+            "branch_id": "SW_B1",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 2.3859502733442794,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_02_KDFW_18R_w242_nominal": {
+        "complete": true,
+        "j_ops": 1848.7095724808214,
+        "fuel_kg": 928.1219604669604,
+        "mean_delay_s": 40.06529022376234,
+        "delays_s": [
+          18.343272025291526,
+          82.98263297157962,
+          37.80586110702677,
+          50.814800299920535,
+          50.4451749387556,
+          0.0
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a21c4c-1778684413": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 9.808448162726398,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "adc65e-1778684549": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7639820503343967,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "0d0d92-1778684814": {
+            "branch_id": "SW_B1",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 4.038664846401082,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "acf486-1778684721": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 1.1109836565843132,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ac6445-1778684918": {
+            "branch_id": "SW_B0",
+            "kind": "distance",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.024466187404672237,
+            "turn_in_node": "",
+            "turn_in_leg": "SW_B02->SW_B03",
+            "turn_in_fraction": 0.75
+          },
+          "aa2311-1778685210": {
+            "branch_id": "SW_B0",
+            "kind": "distance",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 2.1375411956357942e-13,
+            "turn_in_node": "",
+            "turn_in_leg": "SW_B02->SW_B03",
+            "turn_in_fraction": 0.75
+          }
+        }
+      }
+    },
+    "Polished chart (turn_in_node)": {
+      "burst_00_KDFW_18R_w012_burst": {
+        "complete": false,
+        "j_ops": null,
+        "fuel_kg": null,
+        "mean_delay_s": null,
+        "delays_s": [],
+        "first_reason": "beam emptied at step 5/7: aab396-1763572786: placing it leaves a later flight without a legal slot",
+        "fallback_audit_feasible": false,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": null
+      },
+      "burst_01_KDFW_18R_w134_burst": {
+        "complete": true,
+        "j_ops": 1767.4317411307006,
+        "fuel_kg": 947.6204683962569,
+        "mean_delay_s": 61.30816969792579,
+        "delays_s": [
+          46.04839325604394,
+          37.00155293687078,
+          71.80034930801526,
+          77.40562850606489,
+          74.2849244826341
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "aa4322-1773846386": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.431292067218303,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a4ee2e-1773846466": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.7602693443900227,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ad385f-1773846631": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 6.0573738041641745,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a10bbc-1773846745": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 5.018945688476121,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9a404-1773846909": {
+            "branch_id": "SW_B1",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 1.5858710473007271,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "burst_02_KDFW_18R_w020_burst": {
+        "complete": true,
+        "j_ops": 2889.374887348657,
+        "fuel_kg": 1077.5995826746002,
+        "mean_delay_s": 92.55002901657683,
+        "delays_s": [
+          21.221756635851875,
+          67.00398501594623,
+          109.79071886643055,
+          85.4676040790797,
+          124.46779625270665,
+          104.70475602928036,
+          135.19358623674248
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a32056-1763579631": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 2.196528543728503,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a283ed-1763579720": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.1698798686097332,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a70c67-1763579794": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.43268487477270373,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a0d561-1763579883": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.018224916884244373,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a38c64-1763580053": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.020548468891482482,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "acdd1b-1763580127": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 2.404551895719807,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "aa883e-1763580219": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 3.605639348094924,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_00_KDFW_18R_w026_nominal": {
+        "complete": true,
+        "j_ops": 2365.917080876353,
+        "fuel_kg": 1286.9317289753744,
+        "mean_delay_s": 53.236700181045585,
+        "delays_s": [
+          30.720449007012576,
+          203.56788919659527,
+          0.0,
+          37.05383579473914,
+          34.64369270664292,
+          32.803131725421736,
+          33.86790283690743
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "abb3b6-1763586818": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.42360559135524256,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a32bf3-1763587007": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7650595940426597,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9af3e-1763587207": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 1.239436262766499,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ab34a7-1763587118": {
+            "branch_id": "SW_B1",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 3.823292086403632,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a704f9-1763587331": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7437348191493591,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a0d374-1763587414": {
+            "branch_id": "SW_B1",
+            "kind": "node",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 2.401295262868799,
+            "turn_in_node": "SW_B12A",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9d44c-1763587630": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 4.654595802251801,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_01_KDFW_18R_w144_nominal": {
+        "complete": true,
+        "j_ops": 2424.508176690109,
+        "fuel_kg": 1097.5989733468377,
+        "mean_delay_s": 65.41992412793059,
+        "delays_s": [
+          30.580943306442123,
+          62.92010227859021,
+          55.57810480489297,
+          21.9037320687014,
+          146.1445816389387,
+          80.37062108972259,
+          60.44138370822611
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a555c3-1773860488": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7505393630941923,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a59d63-1773860568": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 6.178454074281596e-13,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a07f46-1773860929": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 9.061932566067938,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "accd13-1773861007": {
+            "branch_id": "SW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 7.16373716185424,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a6ec56-1773861112": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 0.0068190097486481634,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a32893-1773861202": {
+            "branch_id": "NW_B0",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.26794391074042245,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "780a3f-1773861290": {
+            "branch_id": "SW_B1",
+            "kind": "node",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 2.3859502733442794,
+            "turn_in_node": "SW_B12A",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_02_KDFW_18R_w242_nominal": {
+        "complete": true,
+        "j_ops": 1571.3503949654562,
+        "fuel_kg": 976.2888388416686,
+        "mean_delay_s": 26.117950680420847,
+        "delays_s": [
+          21.97910882845565,
+          65.97697236098224,
+          37.80586110702677,
+          0.0,
+          30.945761786060416,
+          0.0
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a21c4c-1778684413": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 9.070463547519685,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "adc65e-1778684549": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.7639820503343967,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "0d0d92-1778684814": {
+            "branch_id": "SW_B1",
+            "kind": "node",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 4.038664846401082,
+            "turn_in_node": "SW_B12A",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "acf486-1778684721": {
+            "branch_id": "NW_B3",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.3672751085296051,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ac6445-1778684918": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.024466187404672237,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "aa2311-1778685210": {
+            "branch_id": "SW_B0",
+            "kind": "node",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 2.1375411956357942e-13,
+            "turn_in_node": "SW_B03",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      }
+    },
+    "Hand-designed chart (turn_in_node)": {
+      "burst_00_KDFW_18R_w012_burst": {
+        "complete": false,
+        "j_ops": null,
+        "fuel_kg": null,
+        "mean_delay_s": null,
+        "delays_s": [],
+        "first_reason": "beam emptied at step 7/7: a1427f-1763572962: no lever fits after 1224s (4D sep conflict with a2af23-1763572884 (dh=4.10NM < 6.0NM, dv=3ft))",
+        "fallback_audit_feasible": false,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": null
+      },
+      "burst_01_KDFW_18R_w134_burst": {
+        "complete": true,
+        "j_ops": 1858.512615507323,
+        "fuel_kg": 898.7222647064264,
+        "mean_delay_s": 74.63871344011959,
+        "delays_s": [
+          54.620306998588944,
+          15.232144544608218,
+          92.70911527129545,
+          49.54732592171922,
+          161.08467446438613
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "aa4322-1773846386": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.6691807044022272,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a4ee2e-1773846466": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.5223722118386702,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ad385f-1773846631": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 2.4563842154644675,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a10bbc-1773846745": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 1.4155257304308682,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9a404-1773846909": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.38394444892617796,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "burst_02_KDFW_18R_w020_burst": {
+        "complete": true,
+        "j_ops": 3219.257447249498,
+        "fuel_kg": 1225.4550667282674,
+        "mean_delay_s": 109.88594100202195,
+        "delays_s": [
+          8.803670124116252,
+          78.78339917712356,
+          208.80437056418327,
+          218.9070344153979,
+          41.479592915047306,
+          51.882715262011175,
+          160.54080455627422
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a32056-1763579631": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 2.43429538592478,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a283ed-1763579720": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.3359620071344844,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a0d561-1763579883": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.5240617358402156,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a70c67-1763579794": {
+            "branch_id": "NW_EXT",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.6705734658427263,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "acdd1b-1763580127": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 1.2019899588646252,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a38c64-1763580053": {
+            "branch_id": "SW_EXT",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 3.585113885712562,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "aa883e-1763580219": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.0,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_00_KDFW_18R_w026_nominal": {
+        "complete": true,
+        "j_ops": 2571.8570294241485,
+        "fuel_kg": 1250.6189504594295,
+        "mean_delay_s": 45.83219799663992,
+        "delays_s": [
+          9.255541058716176,
+          55.972442538117775,
+          151.75265591168147,
+          11.905662947110045,
+          32.96110641511086,
+          9.94748598742035,
+          49.03049111832274
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "abb3b6-1763586818": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.6614944816555182,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a32bf3-1763587007": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 240.0,
+            "entry_offset_nm": 0.5271625367407157,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ab34a7-1763587118": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 2.6223458544081977,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9af3e-1763587207": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 2.3671192190062356,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a704f9-1763587331": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.505837434823517,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a0d374-1763587414": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 3.6023847518631955,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a9d44c-1763587630": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 1.0504837845963522,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_01_KDFW_18R_w144_nominal": {
+        "complete": true,
+        "j_ops": 2736.301758665345,
+        "fuel_kg": 1123.6932515073568,
+        "mean_delay_s": 73.5817625864751,
+        "delays_s": [
+          5.2070735902586875,
+          40.364379769552556,
+          59.19161698915468,
+          6.2520310700349455,
+          208.75413199950117,
+          106.13057209058388,
+          89.17253259623976
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a555c3-1773860488": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.512642080883287,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a59d63-1773860568": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.2378995581957277,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a07f46-1773860929": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 9.2980006170091,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "accd13-1773861007": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 3.5660847878087854,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a6ec56-1773861112": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.4990186483870385,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "a32893-1773861202": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 200.0,
+            "entry_offset_nm": 0.23789955819573058,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "780a3f-1773861290": {
+            "branch_id": "SW_EXT",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 3.5870493289770664,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      },
+      "nominal_02_KDFW_18R_w242_nominal": {
+        "complete": true,
+        "j_ops": 1826.1145599829792,
+        "fuel_kg": 956.2796431642346,
+        "mean_delay_s": 29.981657424304956,
+        "delays_s": [
+          5.492570187785418,
+          57.0838709218591,
+          12.976677841485866,
+          33.19267018334767,
+          38.22369389303799,
+          32.92046151831369
+        ],
+        "first_reason": "-",
+        "fallback_audit_feasible": true,
+        "fallback_audit_off_chart_flights": 0,
+        "fallback_replay_consistent": true,
+        "assigned_levers": {
+          "a21c4c-1778684413": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 9.30652826455458,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "adc65e-1778684549": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 260.0,
+            "entry_offset_nm": 0.5260849760154017,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "0d0d92-1778684814": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 2.8378680963544207,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "acf486-1778684721": {
+            "branch_id": "NW_NOM",
+            "kind": "full",
+            "cas_kt": 220.0,
+            "entry_offset_nm": 0.6051657832640452,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "ac6445-1778684918": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 3.581200523644094,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          },
+          "aa2311-1778685210": {
+            "branch_id": "SW_NOM",
+            "kind": "full",
+            "cas_kt": 280.0,
+            "entry_offset_nm": 3.6056393480950026,
+            "turn_in_node": "",
+            "turn_in_leg": "",
+            "turn_in_fraction": null
+          }
+        }
+      }
+    }
+  },
+  "complete_counts": {
+    "Free (single solve)": 4,
+    "Phase 1 (lam_final=0)": 5,
+    "Phase 1 (lam_final=12)": 5,
+    "Extracted chart (turn_in_node)": 5,
+    "Extracted chart (turn_in_distance)": 5,
+    "Polished chart (turn_in_node)": 5,
+    "Hand-designed chart (turn_in_node)": 5
+  },
+  "mutual_set_all_policies": [
+    "burst_01_KDFW_18R_w134_burst",
+    "nominal_00_KDFW_18R_w026_nominal",
+    "nominal_01_KDFW_18R_w144_nominal",
+    "nominal_02_KDFW_18R_w242_nominal"
+  ],
+  "mutual_set_composition": "3 nominal, 1 burst",
+  "pairwise_vs_free": {
+    "Phase 1 (lam_final=0)": {
+      "ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "composition": "3 nominal, 1 burst"
+    },
+    "Phase 1 (lam_final=12)": {
+      "ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "composition": "3 nominal, 1 burst"
+    },
+    "Extracted chart (turn_in_node)": {
+      "ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "composition": "3 nominal, 1 burst"
+    },
+    "Extracted chart (turn_in_distance)": {
+      "ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "composition": "3 nominal, 1 burst"
+    },
+    "Polished chart (turn_in_node)": {
+      "ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "composition": "3 nominal, 1 burst"
+    },
+    "Hand-designed chart (turn_in_node)": {
+      "ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "composition": "3 nominal, 1 burst"
+    },
+    "ablation_lam0_vs_regularized": {
+      "ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "burst_02_KDFW_18R_w020_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "composition": "3 nominal, 2 burst"
+    }
+  },
+  "phase1": {
+    "Phase 1 (lam_final=0)": {
+      "mm_status": "subset",
+      "mm_cohort": [
+        "burst_01_KDFW_18R_w134_burst",
+        "burst_02_KDFW_18R_w020_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "excluded": [
+        "burst_00_KDFW_18R_w012_burst"
+      ],
+      "mm_objective_monotone": true,
+      "mm_objectives_unrounded": [
+        1781.7981702670418,
+        1728.8663652389507,
+        1728.8663652389507
+      ],
+      "history": [
+        {
+          "iteration": 0,
+          "stage": "explore_A",
+          "n_waves_eval": 4,
+          "n_feasible": 3,
+          "n_infeasible": 1,
+          "n_accepted_updates": 3,
+          "mean_j_ops": 1732.2861290493972,
+          "penalty": 0.0,
+          "total_objective": 1732.2861290493972,
+          "rel_rho_change": 1.0,
+          "lam": 0.0,
+          "alpha": 0.85,
+          "eps": 0.5,
+          "sigma_nm": 4.0,
+          "motif_count": 13,
+          "penalty_excess": 0.0,
+          "n_excluded": 0,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 1,
+          "stage": "explore_B",
+          "n_waves_eval": 5,
+          "n_feasible": 3,
+          "n_infeasible": 2,
+          "n_accepted_updates": 3,
+          "mean_j_ops": 1676.086432189982,
+          "penalty": 0.0,
+          "total_objective": 1676.086432189982,
+          "rel_rho_change": 0.10604653543844272,
+          "lam": 0.0,
+          "alpha": 0.7333333333333333,
+          "eps": 0.35,
+          "sigma_nm": 2.8333333333333335,
+          "motif_count": 18,
+          "penalty_excess": 0.0,
+          "n_excluded": 0,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 2,
+          "stage": "explore_B",
+          "n_waves_eval": 5,
+          "n_feasible": 4,
+          "n_infeasible": 1,
+          "n_accepted_updates": 4,
+          "mean_j_ops": 1930.7533624477128,
+          "penalty": 0.0,
+          "total_objective": 1930.7533624477128,
+          "rel_rho_change": 0.14908357676697448,
+          "lam": 0.0,
+          "alpha": 0.6166666666666667,
+          "eps": 0.2,
+          "sigma_nm": 1.666666666666667,
+          "motif_count": 21,
+          "penalty_excess": 0.0,
+          "n_excluded": 0,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 3,
+          "stage": "explore_B",
+          "n_waves_eval": 6,
+          "n_feasible": 5,
+          "n_infeasible": 1,
+          "n_accepted_updates": 5,
+          "mean_j_ops": 1781.7981702670418,
+          "penalty": 0.0,
+          "total_objective": 1781.7981702670418,
+          "rel_rho_change": 0.10129254606431694,
+          "lam": 0.0,
+          "alpha": 0.5,
+          "eps": 0.04999999999999999,
+          "sigma_nm": 0.5,
+          "motif_count": 24,
+          "penalty_excess": 0.0,
+          "n_excluded": 0,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 4,
+          "stage": "mm",
+          "n_waves_eval": 5,
+          "n_feasible": 5,
+          "n_infeasible": 0,
+          "n_accepted_updates": 1,
+          "mean_j_ops": 1728.8663652389507,
+          "penalty": 0.0,
+          "total_objective": 1728.8663652389507,
+          "rel_rho_change": 0.16719446481603023,
+          "lam": 0.0,
+          "alpha": 0.5,
+          "eps": 0.05,
+          "sigma_nm": 0.0,
+          "motif_count": 29,
+          "penalty_excess": 0.0,
+          "n_excluded": 1,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 5,
+          "stage": "mm",
+          "n_waves_eval": 5,
+          "n_feasible": 5,
+          "n_infeasible": 0,
+          "n_accepted_updates": 0,
+          "mean_j_ops": 1728.8663652389507,
+          "penalty": 0.0,
+          "total_objective": 1728.8663652389507,
+          "rel_rho_change": 0.0,
+          "lam": 0.0,
+          "alpha": 0.5,
+          "eps": 0.05,
+          "sigma_nm": 0.0,
+          "motif_count": 29,
+          "penalty_excess": 0.0,
+          "n_excluded": 1,
+          "n_failed_retained": 1
+        }
+      ]
+    },
+    "Phase 1 (lam_final=12)": {
+      "mm_status": "subset",
+      "mm_cohort": [
+        "burst_01_KDFW_18R_w134_burst",
+        "burst_02_KDFW_18R_w020_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "excluded": [
+        "burst_00_KDFW_18R_w012_burst"
+      ],
+      "mm_objective_monotone": true,
+      "mm_objectives_unrounded": [
+        52594.86554807675,
+        52594.86554807675
+      ],
+      "history": [
+        {
+          "iteration": 0,
+          "stage": "explore_A",
+          "n_waves_eval": 4,
+          "n_feasible": 3,
+          "n_infeasible": 1,
+          "n_accepted_updates": 3,
+          "mean_j_ops": 1732.2861290493972,
+          "penalty": 0.0,
+          "total_objective": 1732.2861290493972,
+          "rel_rho_change": 1.0,
+          "lam": 0.0,
+          "alpha": 0.85,
+          "eps": 0.5,
+          "sigma_nm": 4.0,
+          "motif_count": 13,
+          "penalty_excess": 0.0,
+          "n_excluded": 0,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 1,
+          "stage": "explore_B",
+          "n_waves_eval": 5,
+          "n_feasible": 4,
+          "n_infeasible": 1,
+          "n_accepted_updates": 4,
+          "mean_j_ops": 1959.1746164923493,
+          "penalty": 34471.7397585636,
+          "total_objective": 36430.914375055945,
+          "rel_rho_change": 0.167984338122077,
+          "lam": 4.0,
+          "alpha": 0.7333333333333333,
+          "eps": 0.35,
+          "sigma_nm": 2.8333333333333335,
+          "motif_count": 21,
+          "penalty_excess": 1130.4500181358962,
+          "n_excluded": 0,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 2,
+          "stage": "explore_B",
+          "n_waves_eval": 5,
+          "n_feasible": 4,
+          "n_infeasible": 1,
+          "n_accepted_updates": 4,
+          "mean_j_ops": 1950.8113585668793,
+          "penalty": 55437.200542732404,
+          "total_objective": 57388.01190129928,
+          "rel_rho_change": 0.12868184793086393,
+          "lam": 8.0,
+          "alpha": 0.6166666666666667,
+          "eps": 0.2,
+          "sigma_nm": 1.666666666666667,
+          "motif_count": 22,
+          "penalty_excess": 2063.0483786843906,
+          "n_excluded": 0,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 3,
+          "stage": "explore_B",
+          "n_waves_eval": 6,
+          "n_feasible": 5,
+          "n_infeasible": 1,
+          "n_accepted_updates": 5,
+          "mean_j_ops": 1860.1702050703639,
+          "penalty": 50923.3231007451,
+          "total_objective": 52783.493305815464,
+          "rel_rho_change": 0.0986990881345695,
+          "lam": 12.0,
+          "alpha": 0.5,
+          "eps": 0.04999999999999999,
+          "sigma_nm": 0.5,
+          "motif_count": 30,
+          "penalty_excess": 2624.254786749654,
+          "n_excluded": 0,
+          "n_failed_retained": 0
+        },
+        {
+          "iteration": 4,
+          "stage": "mm",
+          "n_waves_eval": 5,
+          "n_feasible": 5,
+          "n_infeasible": 0,
+          "n_accepted_updates": 0,
+          "mean_j_ops": 1826.001196747166,
+          "penalty": 50768.86435132958,
+          "total_objective": 52594.86554807675,
+          "rel_rho_change": 0.0,
+          "lam": 12.0,
+          "alpha": 0.5,
+          "eps": 0.05,
+          "sigma_nm": 0.0,
+          "motif_count": 30,
+          "penalty_excess": 2469.796037334134,
+          "n_excluded": 1,
+          "n_failed_retained": 0
+        }
+      ]
+    }
+  },
+  "charts": {
+    "extracted": {
+      "branches": [
+        {
+          "branch_id": "NW_B0",
+          "stream": "NW",
+          "support": 13,
+          "transition_support": 0.4827586206896552,
+          "turn_support": 0.3333333333333333,
+          "max_dev_nm": 8.312201121170732,
+          "wave_ids": [
+            "burst_01_KDFW_18R_w134_burst",
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_00_KDFW_18R_w026_nominal",
+            "nominal_01_KDFW_18R_w144_nominal",
+            "nominal_02_KDFW_18R_w242_nominal"
+          ],
+          "alt_profile_ft": [
+            11980.800762170276,
+            7768.965688756167,
+            3959.2278230723814,
+            3112.0317066584544
+          ],
+          "nodes": [
+            {
+              "x_nm": -21.715047783306005,
+              "y_nm": -31.184238002053977,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B00"
+            },
+            {
+              "x_nm": -20.719546279273025,
+              "y_nm": -8.787009141282246,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B01"
+            },
+            {
+              "x_nm": -5.5,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "NW_B3",
+          "stream": "NW",
+          "support": 1,
+          "transition_support": 0.6428571428571429,
+          "turn_support": 0.5384615384615384,
+          "max_dev_nm": 0.265244790525194,
+          "wave_ids": [
+            "nominal_01_KDFW_18R_w144_nominal"
+          ],
+          "alt_profile_ft": [
+            11221.284046156274,
+            6306.123611112683,
+            4995.450377336496,
+            3973.6060883195396,
+            3114.282765005501
+          ],
+          "nodes": [
+            {
+              "x_nm": -22.321196390657974,
+              "y_nm": -30.753279364804044,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B30"
+            },
+            {
+              "x_nm": -13.741298785875252,
+              "y_nm": -2.7097718994412974,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B31"
+            },
+            {
+              "x_nm": -9.946049179805,
+              "y_nm": -0.1540516968430401,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B32"
+            },
+            {
+              "x_nm": -5.5,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "SW_B0",
+          "stream": "SW",
+          "support": 11,
+          "transition_support": 0.8333333333333334,
+          "turn_support": 0.8125,
+          "max_dev_nm": 2.432959671531582,
+          "wave_ids": [
+            "burst_01_KDFW_18R_w134_burst",
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_00_KDFW_18R_w026_nominal",
+            "nominal_01_KDFW_18R_w144_nominal",
+            "nominal_02_KDFW_18R_w242_nominal"
+          ],
+          "alt_profile_ft": [
+            15010.796269761278,
+            15002.026432204586,
+            15007.097572677962,
+            8388.148312434987,
+            7621.84263402706,
+            5275.121839405115,
+            3959.794528623235,
+            3113.556586598405
+          ],
+          "nodes": [
+            {
+              "x_nm": 26.523004701097715,
+              "y_nm": -27.21268493966671,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B00"
+            },
+            {
+              "x_nm": 21.12858586665496,
+              "y_nm": -26.01991638361111,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B01"
+            },
+            {
+              "x_nm": 16.558755539387764,
+              "y_nm": -22.467901972582613,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B02"
+            },
+            {
+              "x_nm": -11.093027392857435,
+              "y_nm": -15.008805004136216,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B03"
+            },
+            {
+              "x_nm": -11.936499577611178,
+              "y_nm": -12.333497774365352,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B04"
+            },
+            {
+              "x_nm": -11.524071933131028,
+              "y_nm": -3.4779995522108673,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B05"
+            },
+            {
+              "x_nm": -5.5,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "SW_B1",
+          "stream": "SW",
+          "support": 4,
+          "transition_support": 0.6739130434782609,
+          "turn_support": 0.4666666666666667,
+          "max_dev_nm": 1.7762723093650805,
+          "wave_ids": [
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_00_KDFW_18R_w026_nominal",
+            "nominal_01_KDFW_18R_w144_nominal"
+          ],
+          "alt_profile_ft": [
+            15010.796269761278,
+            15010.414973172818,
+            11003.902928404776,
+            8808.645691459364,
+            6013.031306634414,
+            3973.6631563925253,
+            3112.178851842504
+          ],
+          "nodes": [
+            {
+              "x_nm": 28.190998324960532,
+              "y_nm": -25.480730237614402,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B10"
+            },
+            {
+              "x_nm": 13.098512915537754,
+              "y_nm": -25.38169733449467,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B11"
+            },
+            {
+              "x_nm": -11.523203760459516,
+              "y_nm": -17.793015475228092,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B12A"
+            },
+            {
+              "x_nm": -14.480166623870677,
+              "y_nm": -12.975056639489459,
+              "kind": "RF",
+              "center_x_nm": -10.262603534895192,
+              "center_y_nm": -13.702958444092678,
+              "radius_nm": 4.279915822377008,
+              "turn_left": false,
+              "ident": "SW_B12R"
+            },
+            {
+              "x_nm": -12.709876018575372,
+              "y_nm": -2.7177495873061366,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B13"
+            },
+            {
+              "x_nm": -5.5,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        }
+      ],
+      "validation": [
+        "NW_B0: fit below thresholds after retries (max_dev=8.31 NM, edge_support=0.48, turn_support=0.33)",
+        "NW_B1: fit below thresholds after retries (max_dev=4.36 NM, edge_support=0.34, turn_support=0.24)",
+        "SW_B1: fit below thresholds after retries (max_dev=1.78 NM, edge_support=0.67, turn_support=0.47)",
+        "crossing_altitude: NW_B0: NW_B0 x NW_B3 cross at (-21.6, -28.4) NM with 648 ft separation < 1000 ft (NW_B3 at 10802 ft, NW_B0 at 11450 ft)",
+        "crossing_altitude: NW_B0: NW_B0 x NW_B3 cross at (-14.5, -5.2) NM with 529 ft separation < 1000 ft (NW_B3 at 6742 ft, NW_B0 at 6213 ft)",
+        "crossing_altitude: NW_B0: NW_B0 x SW_B1 cross at (-13.0, -4.3) NM with 617 ft separation < 1000 ft (SW_B1 at 6450 ft, NW_B0 at 5833 ft)",
+        "crossing_altitude: SW_B0: SW_B0 x SW_B1 cross at (20.4, -25.4) NM with 8 ft separation < 1000 ft (SW_B1 at 15011 ft, SW_B0 at 15003 ft)"
+      ],
+      "unassigned": [],
+      "pruning_log": [
+        {
+          "branch_id": "NW_B2",
+          "entry_fix": "NW",
+          "support_count": 1,
+          "affected_waves": [
+            "burst_01_KDFW_18R_w134_burst",
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_00_KDFW_18R_w026_nominal",
+            "nominal_01_KDFW_18R_w144_nominal",
+            "nominal_02_KDFW_18R_w242_nominal"
+          ],
+          "pruned": true,
+          "reason": "pruned: all 5 affected wave(s) replay feasibly; worst per-wave ops cost change +7.6%",
+          "replays": [
+            {
+              "wave_id": "burst_01_KDFW_18R_w134_burst",
+              "baseline_ok": true,
+              "baseline_cost": 1676.3117559743025,
+              "reduced_ok": true,
+              "reduced_cost": 1755.0708826015089
+            },
+            {
+              "wave_id": "burst_02_KDFW_18R_w020_burst",
+              "baseline_ok": true,
+              "baseline_cost": 2700.11517390315,
+              "reduced_ok": true,
+              "reduced_cost": 2873.799247296121
+            },
+            {
+              "wave_id": "nominal_00_KDFW_18R_w026_nominal",
+              "baseline_ok": true,
+              "baseline_cost": 2199.565400127436,
+              "reduced_ok": true,
+              "reduced_cost": 2365.917080876353
+            },
+            {
+              "wave_id": "nominal_01_KDFW_18R_w144_nominal",
+              "baseline_ok": true,
+              "baseline_cost": 2352.488328200362,
+              "reduced_ok": true,
+              "reduced_cost": 2482.545338129632
+            },
+            {
+              "wave_id": "nominal_02_KDFW_18R_w242_nominal",
+              "baseline_ok": true,
+              "baseline_cost": 1766.2396858776224,
+              "reduced_ok": true,
+              "reduced_cost": 1643.44162526305
+            }
+          ],
+          "worst_degradation_frac": 0.07562934056849543
+        },
+        {
+          "branch_id": "NW_B3",
+          "entry_fix": "NW",
+          "support_count": 1,
+          "affected_waves": [
+            "burst_01_KDFW_18R_w134_burst",
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_00_KDFW_18R_w026_nominal",
+            "nominal_01_KDFW_18R_w144_nominal",
+            "nominal_02_KDFW_18R_w242_nominal"
+          ],
+          "pruned": false,
+          "reason": "kept: replay degraded ops cost by +17.9% (wave nominal_02_KDFW_18R_w242_nominal)",
+          "replays": [
+            {
+              "wave_id": "burst_01_KDFW_18R_w134_burst",
+              "baseline_ok": true,
+              "baseline_cost": 1755.0708826015089,
+              "reduced_ok": true,
+              "reduced_cost": 1837.7067541292463
+            },
+            {
+              "wave_id": "burst_02_KDFW_18R_w020_burst",
+              "baseline_ok": true,
+              "baseline_cost": 2873.799247296121,
+              "reduced_ok": true,
+              "reduced_cost": 2917.710131065804
+            },
+            {
+              "wave_id": "nominal_00_KDFW_18R_w026_nominal",
+              "baseline_ok": true,
+              "baseline_cost": 2365.917080876353,
+              "reduced_ok": true,
+              "reduced_cost": 2672.1351217841843
+            },
+            {
+              "wave_id": "nominal_01_KDFW_18R_w144_nominal",
+              "baseline_ok": true,
+              "baseline_cost": 2482.545338129632,
+              "reduced_ok": true,
+              "reduced_cost": 2540.0715492108766
+            },
+            {
+              "wave_id": "nominal_02_KDFW_18R_w242_nominal",
+              "baseline_ok": true,
+              "baseline_cost": 1643.44162526305,
+              "reduced_ok": true,
+              "reduced_cost": 1937.449113176899
+            }
+          ],
+          "worst_degradation_frac": 0.1788974329202536
+        },
+        {
+          "branch_id": "NW_B1",
+          "entry_fix": "NW",
+          "support_count": 2,
+          "affected_waves": [
+            "burst_01_KDFW_18R_w134_burst",
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_01_KDFW_18R_w144_nominal",
+            "nominal_02_KDFW_18R_w242_nominal"
+          ],
+          "pruned": true,
+          "reason": "pruned: all 4 affected wave(s) replay feasibly; worst per-wave ops cost change +0.3%",
+          "replays": [
+            {
+              "wave_id": "burst_01_KDFW_18R_w134_burst",
+              "baseline_ok": true,
+              "baseline_cost": 1755.0708826015089,
+              "reduced_ok": true,
+              "reduced_cost": 1760.8704274221677
+            },
+            {
+              "wave_id": "burst_02_KDFW_18R_w020_burst",
+              "baseline_ok": true,
+              "baseline_cost": 2873.799247296121,
+              "reduced_ok": true,
+              "reduced_cost": 2879.7797838445836
+            },
+            {
+              "wave_id": "nominal_01_KDFW_18R_w144_nominal",
+              "baseline_ok": true,
+              "baseline_cost": 2482.545338129632,
+              "reduced_ok": true,
+              "reduced_cost": 2490.5352353267263
+            },
+            {
+              "wave_id": "nominal_02_KDFW_18R_w242_nominal",
+              "baseline_ok": true,
+              "baseline_cost": 1643.44162526305,
+              "reduced_ok": true,
+              "reduced_cost": 1645.3187751455944
+            }
+          ],
+          "worst_degradation_frac": 0.003304450480120956
+        }
+      ]
+    },
+    "polished": {
+      "branches": [
+        {
+          "branch_id": "NW_B0",
+          "stream": "NW",
+          "support": 13,
+          "transition_support": 0.4827586206896552,
+          "turn_support": 0.3333333333333333,
+          "max_dev_nm": 8.312201121170732,
+          "wave_ids": [
+            "burst_01_KDFW_18R_w134_burst",
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_00_KDFW_18R_w026_nominal",
+            "nominal_01_KDFW_18R_w144_nominal",
+            "nominal_02_KDFW_18R_w242_nominal"
+          ],
+          "alt_profile_ft": [
+            11980.800762170276,
+            7768.965688756167,
+            3959.2278230723814,
+            3112.0317066584544
+          ],
+          "nodes": [
+            {
+              "x_nm": -21.715047783306005,
+              "y_nm": -31.184238002053977,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B00"
+            },
+            {
+              "x_nm": -22.219546279273025,
+              "y_nm": -8.787009141282246,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B01"
+            },
+            {
+              "x_nm": -5.5,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "NW_B3",
+          "stream": "NW",
+          "support": 1,
+          "transition_support": 0.6428571428571429,
+          "turn_support": 0.5384615384615384,
+          "max_dev_nm": 0.265244790525194,
+          "wave_ids": [
+            "nominal_01_KDFW_18R_w144_nominal"
+          ],
+          "alt_profile_ft": [
+            11221.284046156274,
+            6306.123611112683,
+            4995.450377336496,
+            3973.6060883195396,
+            3114.282765005501
+          ],
+          "nodes": [
+            {
+              "x_nm": -22.321196390657974,
+              "y_nm": -30.753279364804044,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B30"
+            },
+            {
+              "x_nm": -13.741298785875252,
+              "y_nm": -2.7097718994412974,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B31"
+            },
+            {
+              "x_nm": -9.946049179805,
+              "y_nm": -0.1540516968430401,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW_B32"
+            },
+            {
+              "x_nm": -5.5,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "SW_B0",
+          "stream": "SW",
+          "support": 11,
+          "transition_support": 0.8333333333333334,
+          "turn_support": 0.8125,
+          "max_dev_nm": 2.432959671531582,
+          "wave_ids": [
+            "burst_01_KDFW_18R_w134_burst",
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_00_KDFW_18R_w026_nominal",
+            "nominal_01_KDFW_18R_w144_nominal",
+            "nominal_02_KDFW_18R_w242_nominal"
+          ],
+          "alt_profile_ft": [
+            15010.796269761278,
+            15002.026432204586,
+            15007.097572677962,
+            8388.148312434987,
+            7621.84263402706,
+            5275.121839405115,
+            3959.794528623235,
+            3113.556586598405
+          ],
+          "nodes": [
+            {
+              "x_nm": 26.523004701097715,
+              "y_nm": -27.21268493966671,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B00"
+            },
+            {
+              "x_nm": 21.12858586665496,
+              "y_nm": -26.01991638361111,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B01"
+            },
+            {
+              "x_nm": 16.558755539387764,
+              "y_nm": -22.467901972582613,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B02"
+            },
+            {
+              "x_nm": -11.093027392857435,
+              "y_nm": -15.008805004136216,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B03"
+            },
+            {
+              "x_nm": -11.936499577611178,
+              "y_nm": -12.333497774365352,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B04"
+            },
+            {
+              "x_nm": -11.524071933131028,
+              "y_nm": -3.4779995522108673,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B05"
+            },
+            {
+              "x_nm": -5.5,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "SW_B1",
+          "stream": "SW",
+          "support": 4,
+          "transition_support": 0.6739130434782609,
+          "turn_support": 0.4666666666666667,
+          "max_dev_nm": 1.7762723093650805,
+          "wave_ids": [
+            "burst_02_KDFW_18R_w020_burst",
+            "nominal_00_KDFW_18R_w026_nominal",
+            "nominal_01_KDFW_18R_w144_nominal"
+          ],
+          "alt_profile_ft": [
+            15010.796269761278,
+            15010.414973172818,
+            11003.902928404776,
+            8808.645691459364,
+            6013.031306634414,
+            3973.6631563925253,
+            3112.178851842504
+          ],
+          "nodes": [
+            {
+              "x_nm": 28.190998324960532,
+              "y_nm": -25.480730237614402,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B10"
+            },
+            {
+              "x_nm": 13.098512915537754,
+              "y_nm": -25.38169733449467,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B11"
+            },
+            {
+              "x_nm": -11.523203760459516,
+              "y_nm": -17.793015475228092,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B12A"
+            },
+            {
+              "x_nm": -14.480166623870677,
+              "y_nm": -12.975056639489459,
+              "kind": "RF",
+              "center_x_nm": -10.262603534895192,
+              "center_y_nm": -13.702958444092678,
+              "radius_nm": 4.279915822377008,
+              "turn_left": false,
+              "ident": "SW_B12R"
+            },
+            {
+              "x_nm": -12.709876018575372,
+              "y_nm": -2.7177495873061366,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW_B13"
+            },
+            {
+              "x_nm": -5.5,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        }
+      ],
+      "validation": [
+        "NW_B0: fit below thresholds after retries (max_dev=8.31 NM, edge_support=0.48, turn_support=0.33)",
+        "NW_B1: fit below thresholds after retries (max_dev=4.36 NM, edge_support=0.34, turn_support=0.24)",
+        "SW_B1: fit below thresholds after retries (max_dev=1.78 NM, edge_support=0.67, turn_support=0.47)",
+        "crossing_altitude: NW_B0: NW_B0 x NW_B3 cross at (-21.6, -28.4) NM with 648 ft separation < 1000 ft (NW_B3 at 10802 ft, NW_B0 at 11450 ft)",
+        "crossing_altitude: NW_B0: NW_B0 x NW_B3 cross at (-14.5, -5.2) NM with 529 ft separation < 1000 ft (NW_B3 at 6742 ft, NW_B0 at 6213 ft)",
+        "crossing_altitude: NW_B0: NW_B0 x SW_B1 cross at (-13.0, -4.3) NM with 617 ft separation < 1000 ft (SW_B1 at 6450 ft, NW_B0 at 5833 ft)",
+        "crossing_altitude: SW_B0: SW_B0 x SW_B1 cross at (20.4, -25.4) NM with 8 ft separation < 1000 ft (SW_B1 at 15011 ft, SW_B0 at 15003 ft)"
+      ],
+      "n_improvements": 1,
+      "n_evals": 12,
+      "initial_complete_wave_ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "burst_02_KDFW_18R_w020_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ],
+      "final_complete_wave_ids": [
+        "burst_01_KDFW_18R_w134_burst",
+        "burst_02_KDFW_18R_w020_burst",
+        "nominal_00_KDFW_18R_w026_nominal",
+        "nominal_01_KDFW_18R_w144_nominal",
+        "nominal_02_KDFW_18R_w242_nominal"
+      ]
+    },
+    "hand": {
+      "branches": [
+        {
+          "branch_id": "NW_NOM",
+          "stream": "NW",
+          "support": 1,
+          "transition_support": null,
+          "turn_support": null,
+          "max_dev_nm": null,
+          "wave_ids": [],
+          "alt_profile_ft": null,
+          "nodes": [
+            {
+              "x_nm": -22.127793948568893,
+              "y_nm": -30.89181345874483,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NW0"
+            },
+            {
+              "x_nm": -10.5,
+              "y_nm": -2.5,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NWIN"
+            },
+            {
+              "x_nm": -6.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "NW_EXT",
+          "stream": "NW",
+          "support": 1,
+          "transition_support": null,
+          "turn_support": null,
+          "max_dev_nm": null,
+          "wave_ids": [],
+          "alt_profile_ft": null,
+          "nodes": [
+            {
+              "x_nm": -22.127793948568893,
+              "y_nm": -30.89181345874483,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NWE0"
+            },
+            {
+              "x_nm": -27.16121873088667,
+              "y_nm": -15.14041926611295,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NWD1"
+            },
+            {
+              "x_nm": -16.5,
+              "y_nm": -2.5,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "NWEIN"
+            },
+            {
+              "x_nm": -12.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "SW_NOM",
+          "stream": "SW",
+          "support": 1,
+          "transition_support": null,
+          "turn_support": null,
+          "max_dev_nm": null,
+          "wave_ids": [],
+          "alt_profile_ft": null,
+          "nodes": [
+            {
+              "x_nm": 28.9827834010096,
+              "y_nm": -24.57637618385107,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SW0"
+            },
+            {
+              "x_nm": -16.0,
+              "y_nm": -14.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SWDW"
+            },
+            {
+              "x_nm": -10.5,
+              "y_nm": -2.5,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SWIN"
+            },
+            {
+              "x_nm": -6.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        },
+        {
+          "branch_id": "SW_EXT",
+          "stream": "SW",
+          "support": 1,
+          "transition_support": null,
+          "turn_support": null,
+          "max_dev_nm": null,
+          "wave_ids": [],
+          "alt_profile_ft": null,
+          "nodes": [
+            {
+              "x_nm": 28.9827834010096,
+              "y_nm": -24.57637618385107,
+              "kind": "IF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SWE0"
+            },
+            {
+              "x_nm": -24.0,
+              "y_nm": -17.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SWEDW"
+            },
+            {
+              "x_nm": -16.5,
+              "y_nm": -2.5,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "SWEIN"
+            },
+            {
+              "x_nm": -12.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "JOIN"
+            },
+            {
+              "x_nm": 0.0,
+              "y_nm": 0.0,
+              "kind": "TF",
+              "center_x_nm": null,
+              "center_y_nm": null,
+              "radius_nm": null,
+              "turn_left": null,
+              "ident": "FAF"
+            }
+          ]
+        }
+      ],
+      "validation": [
+        "crossing_altitude: NW_NOM: NW_NOM x SW_NOM cross at (-15.3, -14.2) NM but an altitude profile is missing",
+        "crossing_altitude: NW_NOM: NW_NOM x SW_EXT cross at (-16.9, -18.0) NM but an altitude profile is missing"
+      ]
+    }
+  },
+  "calibration": {
+    "calibration_wave": "nominal_00_KDFW_18R_w026_nominal",
+    "cases": [
+      {
+        "flight_id": "a32bf3-1763587007",
+        "stream": "NW",
+        "case": "leaders+floor",
+        "slot_minus_nominal_s": 0.0,
+        "result": {
+          "n_total": 36,
+          "n_prescreen_passed": 22,
+          "n_true_feasible": 33,
+          "n_feasible_in_prescreen": 22,
+          "n_feasible_in_topk": 6,
+          "false_rejection_rate": 0.3333333333333333,
+          "topk_miss": false,
+          "mean_eta_abs_err_s": 3.03096948091937,
+          "false_rejections_by_reason": {
+            "late": 11
+          },
+          "best_feasible_survived": true,
+          "best_feasible_in_topk": true,
+          "mean_eta_signed_err_s": -2.703977619058974,
+          "floor_s": 636.7522815764844
+        }
+      },
+      {
+        "flight_id": "a32bf3-1763587007",
+        "stream": "NW",
+        "case": "no leaders",
+        "slot_minus_nominal_s": 0.0,
+        "result": {
+          "n_total": 36,
+          "n_prescreen_passed": 22,
+          "n_true_feasible": 33,
+          "n_feasible_in_prescreen": 22,
+          "n_feasible_in_topk": 6,
+          "false_rejection_rate": 0.3333333333333333,
+          "topk_miss": false,
+          "mean_eta_abs_err_s": 3.03096948091937,
+          "false_rejections_by_reason": {
+            "late": 11
+          },
+          "best_feasible_survived": true,
+          "best_feasible_in_topk": true,
+          "mean_eta_signed_err_s": -2.703977619058974,
+          "floor_s": null
+        }
+      },
+      {
+        "flight_id": "a704f9-1763587331",
+        "stream": "NW",
+        "case": "leaders+floor",
+        "slot_minus_nominal_s": 0.0,
+        "result": {
+          "n_total": 36,
+          "n_prescreen_passed": 23,
+          "n_true_feasible": 33,
+          "n_feasible_in_prescreen": 23,
+          "n_feasible_in_topk": 6,
+          "false_rejection_rate": 0.30303030303030304,
+          "topk_miss": false,
+          "mean_eta_abs_err_s": 1.2265124132854495,
+          "false_rejections_by_reason": {
+            "late": 10
+          },
+          "best_feasible_survived": true,
+          "best_feasible_in_topk": true,
+          "mean_eta_signed_err_s": -0.07531887646294336,
+          "floor_s": 1040.5633322989943
+        }
+      },
+      {
+        "flight_id": "a704f9-1763587331",
+        "stream": "NW",
+        "case": "no leaders",
+        "slot_minus_nominal_s": 0.0,
+        "result": {
+          "n_total": 36,
+          "n_prescreen_passed": 23,
+          "n_true_feasible": 33,
+          "n_feasible_in_prescreen": 23,
+          "n_feasible_in_topk": 6,
+          "false_rejection_rate": 0.30303030303030304,
+          "topk_miss": false,
+          "mean_eta_abs_err_s": 1.2265124132854495,
+          "false_rejections_by_reason": {
+            "late": 10
+          },
+          "best_feasible_survived": true,
+          "best_feasible_in_topk": true,
+          "mean_eta_signed_err_s": -0.07531887646294336,
+          "floor_s": null
+        }
+      },
+      {
+        "flight_id": "a9af3e-1763587207",
+        "stream": "SW",
+        "case": "leaders+floor",
+        "slot_minus_nominal_s": 72.688462671499,
+        "result": {
+          "n_total": 36,
+          "n_prescreen_passed": 9,
+          "n_true_feasible": 6,
+          "n_feasible_in_prescreen": 2,
+          "n_feasible_in_topk": 1,
+          "false_rejection_rate": 0.6666666666666666,
+          "topk_miss": false,
+          "mean_eta_abs_err_s": 4.876000020280236,
+          "false_rejections_by_reason": {
+            "late": 4
+          },
+          "best_feasible_survived": true,
+          "best_feasible_in_topk": true,
+          "mean_eta_signed_err_s": 0.6580694952740089,
+          "floor_s": 925.0805491063599
+        }
+      },
+      {
+        "flight_id": "a9af3e-1763587207",
+        "stream": "SW",
+        "case": "no leaders",
+        "slot_minus_nominal_s": 72.688462671499,
+        "result": {
+          "n_total": 36,
+          "n_prescreen_passed": 29,
+          "n_true_feasible": 20,
+          "n_feasible_in_prescreen": 16,
+          "n_feasible_in_topk": 6,
+          "false_rejection_rate": 0.2,
+          "topk_miss": false,
+          "mean_eta_abs_err_s": 4.876000020280236,
+          "false_rejections_by_reason": {
+            "late": 4
+          },
+          "best_feasible_survived": true,
+          "best_feasible_in_topk": true,
+          "mean_eta_signed_err_s": 0.6580694952740089,
+          "floor_s": null
+        }
+      },
+      {
+        "flight_id": "ab34a7-1763587118",
+        "stream": "SW",
+        "case": "leaders+floor",
+        "slot_minus_nominal_s": 4.841014231417148,
+        "result": {
+          "n_total": 36,
+          "n_prescreen_passed": 19,
+          "n_true_feasible": 16,
+          "n_feasible_in_prescreen": 7,
+          "n_feasible_in_topk": 0,
+          "false_rejection_rate": 0.5625,
+          "topk_miss": true,
+          "mean_eta_abs_err_s": 4.722526740564293,
+          "false_rejections_by_reason": {
+            "late": 9
+          },
+          "best_feasible_survived": true,
+          "best_feasible_in_topk": false,
+          "mean_eta_signed_err_s": 4.292683058834432,
+          "floor_s": 788.3180077515062
+        }
+      },
+      {
+        "flight_id": "ab34a7-1763587118",
+        "stream": "SW",
+        "case": "no leaders",
+        "slot_minus_nominal_s": 4.841014231417148,
+        "result": {
+          "n_total": 36,
+          "n_prescreen_passed": 20,
+          "n_true_feasible": 26,
+          "n_feasible_in_prescreen": 17,
+          "n_feasible_in_topk": 5,
+          "false_rejection_rate": 0.34615384615384615,
+          "topk_miss": false,
+          "mean_eta_abs_err_s": 4.722526740564293,
+          "false_rejections_by_reason": {
+            "late": 9
+          },
+          "best_feasible_survived": true,
+          "best_feasible_in_topk": true,
+          "mean_eta_signed_err_s": 4.292683058834432,
+          "floor_s": null
+        }
+      }
+    ]
+  },
+  "extraction_failure_diagnostic": {
+    "failing_waves": [],
+    "waves": {}
+  },
+  "robustness": {
+    "runs": {
+      "baseline": {
+        "what": "grid origin (-60,-60) NM, seed 0",
+        "mm_status": "subset",
+        "mm_cohort": [
+          "burst_01_KDFW_18R_w134_burst",
+          "burst_02_KDFW_18R_w020_burst",
+          "nominal_00_KDFW_18R_w026_nominal",
+          "nominal_01_KDFW_18R_w144_nominal",
+          "nominal_02_KDFW_18R_w242_nominal"
+        ],
+        "excluded": [
+          "burst_00_KDFW_18R_w012_burst"
+        ],
+        "mm_objectives": [
+          52594.86554807675,
+          52594.86554807675
+        ],
+        "mm_monotone": true,
+        "branches": [
+          {
+            "branch_id": "NW_B0",
+            "stream": "NW",
+            "support": 13,
+            "transition_support": 0.4827586206896552,
+            "turn_support": 0.3333333333333333,
+            "max_dev_nm": 8.312201121170732,
+            "wave_ids": [
+              "burst_01_KDFW_18R_w134_burst",
+              "burst_02_KDFW_18R_w020_burst",
+              "nominal_00_KDFW_18R_w026_nominal",
+              "nominal_01_KDFW_18R_w144_nominal",
+              "nominal_02_KDFW_18R_w242_nominal"
+            ],
+            "alt_profile_ft": [
+              11980.800762170276,
+              7768.965688756167,
+              3959.2278230723814,
+              3112.0317066584544
+            ],
+            "nodes": [
+              {
+                "x_nm": -21.715047783306005,
+                "y_nm": -31.184238002053977,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B00"
+              },
+              {
+                "x_nm": -20.719546279273025,
+                "y_nm": -8.787009141282246,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B01"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "NW_B3",
+            "stream": "NW",
+            "support": 1,
+            "transition_support": 0.6428571428571429,
+            "turn_support": 0.5384615384615384,
+            "max_dev_nm": 0.265244790525194,
+            "wave_ids": [
+              "nominal_01_KDFW_18R_w144_nominal"
+            ],
+            "alt_profile_ft": [
+              11221.284046156274,
+              6306.123611112683,
+              4995.450377336496,
+              3973.6060883195396,
+              3114.282765005501
+            ],
+            "nodes": [
+              {
+                "x_nm": -22.321196390657974,
+                "y_nm": -30.753279364804044,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B30"
+              },
+              {
+                "x_nm": -13.741298785875252,
+                "y_nm": -2.7097718994412974,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B31"
+              },
+              {
+                "x_nm": -9.946049179805,
+                "y_nm": -0.1540516968430401,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B32"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "SW_B0",
+            "stream": "SW",
+            "support": 11,
+            "transition_support": 0.8333333333333334,
+            "turn_support": 0.8125,
+            "max_dev_nm": 2.432959671531582,
+            "wave_ids": [
+              "burst_01_KDFW_18R_w134_burst",
+              "burst_02_KDFW_18R_w020_burst",
+              "nominal_00_KDFW_18R_w026_nominal",
+              "nominal_01_KDFW_18R_w144_nominal",
+              "nominal_02_KDFW_18R_w242_nominal"
+            ],
+            "alt_profile_ft": [
+              15010.796269761278,
+              15002.026432204586,
+              15007.097572677962,
+              8388.148312434987,
+              7621.84263402706,
+              5275.121839405115,
+              3959.794528623235,
+              3113.556586598405
+            ],
+            "nodes": [
+              {
+                "x_nm": 26.523004701097715,
+                "y_nm": -27.21268493966671,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B00"
+              },
+              {
+                "x_nm": 21.12858586665496,
+                "y_nm": -26.01991638361111,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B01"
+              },
+              {
+                "x_nm": 16.558755539387764,
+                "y_nm": -22.467901972582613,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B02"
+              },
+              {
+                "x_nm": -11.093027392857435,
+                "y_nm": -15.008805004136216,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B03"
+              },
+              {
+                "x_nm": -11.936499577611178,
+                "y_nm": -12.333497774365352,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B04"
+              },
+              {
+                "x_nm": -11.524071933131028,
+                "y_nm": -3.4779995522108673,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B05"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "SW_B1",
+            "stream": "SW",
+            "support": 4,
+            "transition_support": 0.6739130434782609,
+            "turn_support": 0.4666666666666667,
+            "max_dev_nm": 1.7762723093650805,
+            "wave_ids": [
+              "burst_02_KDFW_18R_w020_burst",
+              "nominal_00_KDFW_18R_w026_nominal",
+              "nominal_01_KDFW_18R_w144_nominal"
+            ],
+            "alt_profile_ft": [
+              15010.796269761278,
+              15010.414973172818,
+              11003.902928404776,
+              8808.645691459364,
+              6013.031306634414,
+              3973.6631563925253,
+              3112.178851842504
+            ],
+            "nodes": [
+              {
+                "x_nm": 28.190998324960532,
+                "y_nm": -25.480730237614402,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B10"
+              },
+              {
+                "x_nm": 13.098512915537754,
+                "y_nm": -25.38169733449467,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B11"
+              },
+              {
+                "x_nm": -11.523203760459516,
+                "y_nm": -17.793015475228092,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B12A"
+              },
+              {
+                "x_nm": -14.480166623870677,
+                "y_nm": -12.975056639489459,
+                "kind": "RF",
+                "center_x_nm": -10.262603534895192,
+                "center_y_nm": -13.702958444092678,
+                "radius_nm": 4.279915822377008,
+                "turn_left": false,
+                "ident": "SW_B12R"
+              },
+              {
+                "x_nm": -12.709876018575372,
+                "y_nm": -2.7177495873061366,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B13"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          }
+        ],
+        "chart_only_complete": {
+          "burst_00_KDFW_18R_w012_burst": false,
+          "burst_01_KDFW_18R_w134_burst": true,
+          "burst_02_KDFW_18R_w020_burst": true,
+          "nominal_00_KDFW_18R_w026_nominal": true,
+          "nominal_01_KDFW_18R_w144_nominal": true,
+          "nominal_02_KDFW_18R_w242_nominal": true
+        },
+        "seconds": 121.18632480001543
+      },
+      "shifted_origin_only": {
+        "what": "grid origin shifted by (+1, +1) NM; seed 0",
+        "mm_status": "subset",
+        "mm_cohort": [
+          "burst_01_KDFW_18R_w134_burst",
+          "burst_02_KDFW_18R_w020_burst",
+          "nominal_00_KDFW_18R_w026_nominal",
+          "nominal_01_KDFW_18R_w144_nominal",
+          "nominal_02_KDFW_18R_w242_nominal"
+        ],
+        "excluded": [
+          "burst_00_KDFW_18R_w012_burst"
+        ],
+        "mm_objectives": [
+          52669.17879020581,
+          52664.84972601004,
+          52664.84972601004
+        ],
+        "mm_monotone": true,
+        "branches": [
+          {
+            "branch_id": "NW_B0",
+            "stream": "NW",
+            "support": 13,
+            "transition_support": 0.4827586206896552,
+            "turn_support": 0.4444444444444444,
+            "max_dev_nm": 8.312201121170732,
+            "wave_ids": [
+              "burst_01_KDFW_18R_w134_burst",
+              "burst_02_KDFW_18R_w020_burst",
+              "nominal_00_KDFW_18R_w026_nominal",
+              "nominal_01_KDFW_18R_w144_nominal",
+              "nominal_02_KDFW_18R_w242_nominal"
+            ],
+            "alt_profile_ft": [
+              11980.800762170276,
+              7768.965688756167,
+              3959.2278230723814,
+              3112.0317066584544
+            ],
+            "nodes": [
+              {
+                "x_nm": -21.715047783306005,
+                "y_nm": -31.184238002053977,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B00"
+              },
+              {
+                "x_nm": -20.719546279273025,
+                "y_nm": -8.787009141282246,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B01"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "NW_B2",
+            "stream": "NW",
+            "support": 1,
+            "transition_support": 0.725,
+            "turn_support": 0.47368421052631576,
+            "max_dev_nm": 2.062344050298758,
+            "wave_ids": [
+              "burst_02_KDFW_18R_w020_burst"
+            ],
+            "alt_profile_ft": [
+              13646.213622260537,
+              13643.465008862895,
+              13644.605678973456,
+              11572.790818278849,
+              10778.609431905545,
+              8065.524754689096,
+              5401.120474218017,
+              3973.664439764344,
+              3113.9555112571256
+            ],
+            "nodes": [
+              {
+                "x_nm": -22.66991422723056,
+                "y_nm": -30.497130831112138,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B20"
+              },
+              {
+                "x_nm": -20.037894076005642,
+                "y_nm": -27.500377328378683,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B21"
+              },
+              {
+                "x_nm": -7.200920876743214,
+                "y_nm": -26.13544914448319,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B22"
+              },
+              {
+                "x_nm": -0.7876176318481621,
+                "y_nm": -17.518223198127757,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B23"
+              },
+              {
+                "x_nm": -1.7760192203230978,
+                "y_nm": -13.697492067985674,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B24"
+              },
+              {
+                "x_nm": -11.91442928729767,
+                "y_nm": -10.95032556990259,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B25"
+              },
+              {
+                "x_nm": -10.720800911713123,
+                "y_nm": -2.527500215305524,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B26"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "SW_B0",
+            "stream": "SW",
+            "support": 12,
+            "transition_support": 0.6590909090909091,
+            "turn_support": 0.6,
+            "max_dev_nm": 3.1049377983224855,
+            "wave_ids": [
+              "burst_01_KDFW_18R_w134_burst",
+              "burst_02_KDFW_18R_w020_burst",
+              "nominal_00_KDFW_18R_w026_nominal",
+              "nominal_01_KDFW_18R_w144_nominal",
+              "nominal_02_KDFW_18R_w242_nominal"
+            ],
+            "alt_profile_ft": [
+              15010.796269761278,
+              9087.569701851711,
+              7523.466895775224,
+              5472.269145988565,
+              3959.07269382964,
+              3114.7600605171283
+            ],
+            "nodes": [
+              {
+                "x_nm": 26.537716059871382,
+                "y_nm": -27.198338668485686,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B00"
+              },
+              {
+                "x_nm": -8.444432041132895,
+                "y_nm": -15.730642178328829,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B01A"
+              },
+              {
+                "x_nm": -11.358795924862571,
+                "y_nm": -12.188794775860814,
+                "kind": "RF",
+                "center_x_nm": -7.111216683334112,
+                "center_y_nm": -11.663675709772377,
+                "radius_nm": 4.279915822377008,
+                "turn_left": false,
+                "ident": "SW_B01R"
+              },
+              {
+                "x_nm": -12.374959338602173,
+                "y_nm": -3.969259624809695,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B02"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "SW_B1",
+            "stream": "SW",
+            "support": 2,
+            "transition_support": 0.7045454545454546,
+            "turn_support": 0.5294117647058824,
+            "max_dev_nm": 1.8361366420335294,
+            "wave_ids": [
+              "nominal_00_KDFW_18R_w026_nominal",
+              "nominal_01_KDFW_18R_w144_nominal"
+            ],
+            "alt_profile_ft": [
+              15010.796269761278,
+              10138.915558570437,
+              7856.108335196634,
+              5972.686606885627,
+              3973.423801849287,
+              3113.486859607499
+            ],
+            "nodes": [
+              {
+                "x_nm": 27.396367556484595,
+                "y_nm": -26.333230806530146,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B10"
+              },
+              {
+                "x_nm": -11.271860195888443,
+                "y_nm": -14.42194617433661,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B11A"
+              },
+              {
+                "x_nm": -14.19024403349295,
+                "y_nm": -9.404776447424245,
+                "kind": "RF",
+                "center_x_nm": -10.011905794825871,
+                "center_y_nm": -10.331690148868752,
+                "radius_nm": 4.279915822377008,
+                "turn_left": false,
+                "ident": "SW_B11R"
+              },
+              {
+                "x_nm": -12.671637604504772,
+                "y_nm": -2.559207866618388,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B12"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          }
+        ],
+        "chart_only_complete": {
+          "burst_00_KDFW_18R_w012_burst": false,
+          "burst_01_KDFW_18R_w134_burst": true,
+          "burst_02_KDFW_18R_w020_burst": true,
+          "nominal_00_KDFW_18R_w026_nominal": true,
+          "nominal_01_KDFW_18R_w144_nominal": true,
+          "nominal_02_KDFW_18R_w242_nominal": true
+        },
+        "seconds": 179.7765479000227
+      },
+      "seed_only": {
+        "what": "original grid; sequencer seed 7",
+        "mm_status": "subset",
+        "mm_cohort": [
+          "burst_01_KDFW_18R_w134_burst",
+          "burst_02_KDFW_18R_w020_burst",
+          "nominal_00_KDFW_18R_w026_nominal",
+          "nominal_01_KDFW_18R_w144_nominal",
+          "nominal_02_KDFW_18R_w242_nominal"
+        ],
+        "excluded": [
+          "burst_00_KDFW_18R_w012_burst"
+        ],
+        "mm_objectives": [
+          52656.08210006062,
+          52643.73704630716,
+          52639.9967766534,
+          52639.9967766534
+        ],
+        "mm_monotone": true,
+        "branches": [
+          {
+            "branch_id": "NW_B0",
+            "stream": "NW",
+            "support": 12,
+            "transition_support": 0.5172413793103449,
+            "turn_support": 0.4444444444444444,
+            "max_dev_nm": 8.312201121170732,
+            "wave_ids": [
+              "burst_01_KDFW_18R_w134_burst",
+              "burst_02_KDFW_18R_w020_burst",
+              "nominal_00_KDFW_18R_w026_nominal",
+              "nominal_01_KDFW_18R_w144_nominal",
+              "nominal_02_KDFW_18R_w242_nominal"
+            ],
+            "alt_profile_ft": [
+              11980.800762170276,
+              7768.965688756167,
+              3959.2278230723814,
+              3112.0317066584544
+            ],
+            "nodes": [
+              {
+                "x_nm": -21.715047783306005,
+                "y_nm": -31.184238002053977,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B00"
+              },
+              {
+                "x_nm": -20.719546279273025,
+                "y_nm": -8.787009141282246,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B01"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "NW_B2",
+            "stream": "NW",
+            "support": 2,
+            "transition_support": 0.3448275862068966,
+            "turn_support": 0.23529411764705882,
+            "max_dev_nm": 4.357792968085527,
+            "wave_ids": [
+              "nominal_01_KDFW_18R_w144_nominal",
+              "nominal_02_KDFW_18R_w242_nominal"
+            ],
+            "alt_profile_ft": [
+              13682.014811571358,
+              9184.370925206144,
+              4793.839413008347,
+              3127.793971402589
+            ],
+            "nodes": [
+              {
+                "x_nm": -28.967979568971344,
+                "y_nm": -24.593823608614493,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B20"
+              },
+              {
+                "x_nm": -20.21989867964429,
+                "y_nm": -8.498537465136646,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B21"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "NW_B3",
+            "stream": "NW",
+            "support": 1,
+            "transition_support": 0.6071428571428571,
+            "turn_support": 0.5384615384615384,
+            "max_dev_nm": 0.265244790525194,
+            "wave_ids": [
+              "nominal_01_KDFW_18R_w144_nominal"
+            ],
+            "alt_profile_ft": [
+              11221.284046156274,
+              6306.123611112683,
+              4995.450377336496,
+              3973.6060883195396,
+              3114.282765005501
+            ],
+            "nodes": [
+              {
+                "x_nm": -22.321196390657974,
+                "y_nm": -30.753279364804044,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B30"
+              },
+              {
+                "x_nm": -13.741298785875252,
+                "y_nm": -2.7097718994412974,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B31"
+              },
+              {
+                "x_nm": -9.946049179805,
+                "y_nm": -0.1540516968430401,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "NW_B32"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "SW_B0",
+            "stream": "SW",
+            "support": 10,
+            "transition_support": 0.525,
+            "turn_support": 0.2857142857142857,
+            "max_dev_nm": 2.532376561662671,
+            "wave_ids": [
+              "burst_01_KDFW_18R_w134_burst",
+              "nominal_00_KDFW_18R_w026_nominal",
+              "nominal_01_KDFW_18R_w144_nominal",
+              "nominal_02_KDFW_18R_w242_nominal"
+            ],
+            "alt_profile_ft": [
+              15010.796269761278,
+              8514.954347397306,
+              7687.517786123845,
+              5293.866928912397,
+              3959.071594020232,
+              3115.05767003902
+            ],
+            "nodes": [
+              {
+                "x_nm": 29.87800280579138,
+                "y_nm": -23.479883908085046,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B00"
+              },
+              {
+                "x_nm": -10.809496334712241,
+                "y_nm": -15.371519055176192,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B01"
+              },
+              {
+                "x_nm": -11.96564730029109,
+                "y_nm": -12.596035944688019,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B02"
+              },
+              {
+                "x_nm": -11.630834718835715,
+                "y_nm": -3.5396390752769027,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B03"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "SW_B1",
+            "stream": "SW",
+            "support": 3,
+            "transition_support": 0.6136363636363636,
+            "turn_support": 0.3684210526315789,
+            "max_dev_nm": 1.951416481420396,
+            "wave_ids": [
+              "burst_02_KDFW_18R_w020_burst",
+              "nominal_00_KDFW_18R_w026_nominal"
+            ],
+            "alt_profile_ft": [
+              15010.796269761278,
+              10357.3214431407,
+              7967.323229206718,
+              5970.744665311534,
+              3973.4837658341007,
+              3114.9314534486534
+            ],
+            "nodes": [
+              {
+                "x_nm": 28.98278340100998,
+                "y_nm": -24.576376183850822,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B10"
+              },
+              {
+                "x_nm": -10.954451220297477,
+                "y_nm": -14.85629291318054,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B11A"
+              },
+              {
+                "x_nm": -14.137451576324402,
+                "y_nm": -9.850029998246978,
+                "kind": "RF",
+                "center_x_nm": -9.942333787305088,
+                "center_y_nm": -10.69777181205986,
+                "radius_nm": 4.279915822377008,
+                "turn_left": false,
+                "ident": "SW_B11R"
+              },
+              {
+                "x_nm": -12.664050068912838,
+                "y_nm": -2.558785454923726,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B12"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          },
+          {
+            "branch_id": "SW_B2",
+            "stream": "SW",
+            "support": 2,
+            "transition_support": 0.627906976744186,
+            "turn_support": 0.5294117647058824,
+            "max_dev_nm": 1.540531080729385,
+            "wave_ids": [
+              "burst_02_KDFW_18R_w020_burst",
+              "nominal_01_KDFW_18R_w144_nominal"
+            ],
+            "alt_profile_ft": [
+              15010.796269761278,
+              15010.38501340451,
+              10594.353061993483,
+              8539.923011026256,
+              5478.444623143261,
+              3973.8360045427576,
+              3112.478551367381
+            ],
+            "nodes": [
+              {
+                "x_nm": 26.537716059871382,
+                "y_nm": -27.198338668485686,
+                "kind": "IF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B20"
+              },
+              {
+                "x_nm": 11.453844672341429,
+                "y_nm": -26.740794739699172,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B21"
+              },
+              {
+                "x_nm": -9.95481008076634,
+                "y_nm": -18.8001854586191,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B22A"
+              },
+              {
+                "x_nm": -12.684739130514597,
+                "y_nm": -14.063764064445898,
+                "kind": "RF",
+                "center_x_nm": -8.466442167879293,
+                "center_y_nm": -14.787400839115916,
+                "radius_nm": 4.279915822377008,
+                "turn_left": false,
+                "ident": "SW_B22R"
+              },
+              {
+                "x_nm": -10.763822374934456,
+                "y_nm": -2.8661610691669925,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "SW_B23"
+              },
+              {
+                "x_nm": -5.5,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "JOIN"
+              },
+              {
+                "x_nm": 0.0,
+                "y_nm": 0.0,
+                "kind": "TF",
+                "center_x_nm": null,
+                "center_y_nm": null,
+                "radius_nm": null,
+                "turn_left": null,
+                "ident": "FAF"
+              }
+            ]
+          }
+        ],
+        "chart_only_complete": {
+          "burst_00_KDFW_18R_w012_burst": false,
+          "burst_01_KDFW_18R_w134_burst": true,
+          "burst_02_KDFW_18R_w020_burst": true,
+          "nominal_00_KDFW_18R_w026_nominal": true,
+          "nominal_01_KDFW_18R_w144_nominal": false,
+          "nominal_02_KDFW_18R_w242_nominal": true
+        },
+        "seconds": 158.72153589999652
+      }
+    },
+    "geometry": {
+      "shifted_origin_only": {
+        "baseline_to_variant": [
+          {
+            "branch": "NW_B0",
+            "stream": "NW",
+            "support": 13,
+            "nearest": "NW_B0",
+            "mean_nm": 0.0,
+            "max_nm": 0.0
+          },
+          {
+            "branch": "NW_B3",
+            "stream": "NW",
+            "support": 1,
+            "nearest": "NW_B0",
+            "mean_nm": 0.8976433789861542,
+            "max_nm": 2.0896119069403274
+          },
+          {
+            "branch": "SW_B0",
+            "stream": "SW",
+            "support": 11,
+            "nearest": "SW_B0",
+            "mean_nm": 0.4355354671429737,
+            "max_nm": 1.3865749349701864
+          },
+          {
+            "branch": "SW_B1",
+            "stream": "SW",
+            "support": 4,
+            "nearest": "SW_B1",
+            "mean_nm": 2.152802155549661,
+            "max_nm": 3.299744656039268
+          }
+        ],
+        "variant_to_baseline": [
+          {
+            "branch": "NW_B0",
+            "stream": "NW",
+            "support": 13,
+            "nearest": "NW_B0",
+            "mean_nm": 0.0,
+            "max_nm": 0.0
+          },
+          {
+            "branch": "NW_B2",
+            "stream": "NW",
+            "support": 1,
+            "nearest": "NW_B3",
+            "mean_nm": 5.6509320962402745,
+            "max_nm": 16.719314758299312
+          },
+          {
+            "branch": "SW_B0",
+            "stream": "SW",
+            "support": 12,
+            "nearest": "SW_B0",
+            "mean_nm": 0.3976017723959149,
+            "max_nm": 0.8271113839218287
+          },
+          {
+            "branch": "SW_B1",
+            "stream": "SW",
+            "support": 2,
+            "nearest": "SW_B1",
+            "mean_nm": 0.9773285576021308,
+            "max_nm": 3.0390368412192212
+          }
+        ]
+      },
+      "seed_only": {
+        "baseline_to_variant": [
+          {
+            "branch": "NW_B0",
+            "stream": "NW",
+            "support": 13,
+            "nearest": "NW_B0",
+            "mean_nm": 0.0,
+            "max_nm": 0.0
+          },
+          {
+            "branch": "NW_B3",
+            "stream": "NW",
+            "support": 1,
+            "nearest": "NW_B3",
+            "mean_nm": 0.0,
+            "max_nm": 0.0
+          },
+          {
+            "branch": "SW_B0",
+            "stream": "SW",
+            "support": 11,
+            "nearest": "SW_B2",
+            "mean_nm": 1.0234277683217443,
+            "max_nm": 4.425706071544333
+          },
+          {
+            "branch": "SW_B1",
+            "stream": "SW",
+            "support": 4,
+            "nearest": "SW_B2",
+            "mean_nm": 1.1754115696226628,
+            "max_nm": 2.3840136261897547
+          }
+        ],
+        "variant_to_baseline": [
+          {
+            "branch": "NW_B0",
+            "stream": "NW",
+            "support": 12,
+            "nearest": "NW_B0",
+            "mean_nm": 0.0,
+            "max_nm": 0.0
+          },
+          {
+            "branch": "NW_B2",
+            "stream": "NW",
+            "support": 2,
+            "nearest": "NW_B0",
+            "mean_nm": 1.884604179555246,
+            "max_nm": 7.538416718220984
+          },
+          {
+            "branch": "NW_B3",
+            "stream": "NW",
+            "support": 1,
+            "nearest": "NW_B3",
+            "mean_nm": 0.0,
+            "max_nm": 0.0
+          },
+          {
+            "branch": "SW_B0",
+            "stream": "SW",
+            "support": 10,
+            "nearest": "SW_B0",
+            "mean_nm": 0.917636655836651,
+            "max_nm": 5.018945688476335
+          },
+          {
+            "branch": "SW_B1",
+            "stream": "SW",
+            "support": 3,
+            "nearest": "SW_B1",
+            "mean_nm": 1.0613607729191932,
+            "max_nm": 2.9334316191478895
+          },
+          {
+            "branch": "SW_B2",
+            "stream": "SW",
+            "support": 2,
+            "nearest": "SW_B1",
+            "mean_nm": 0.7916338775598519,
+            "max_nm": 1.8292753007425973
+          }
+        ]
+      }
+    }
+  },
+  "hand_chart_finding": {
+    "levers": {
+      "SW/SW_NOM": {
+        "levers": 95,
+        "ok": 95
+      },
+      "SW/SW_EXT": {
+        "levers": 95,
+        "ok": 79,
+        "sim_infeasible": 16
+      },
+      "NW/NW_NOM": {
+        "levers": 100,
+        "ok": 97,
+        "sim_infeasible": 3
+      },
+      "NW/NW_EXT": {
+        "levers": 100,
+        "ok": 100
+      }
+    },
+    "violations": {
+      "SW/SW_EXT": {
+        "route.corridor leg 2 [NM]": 16
+      },
+      "NW/NW_NOM": {
+        "envelope.speed_limit leg 1 [kt]": 3
+      }
+    },
+    "all_infeasible_branches": [],
+    "hand_chart_only_complete_capture_used": {
+      "burst_00_KDFW_18R_w012_burst": false,
+      "burst_01_KDFW_18R_w134_burst": true,
+      "burst_02_KDFW_18R_w020_burst": true,
+      "nominal_00_KDFW_18R_w026_nominal": true,
+      "nominal_01_KDFW_18R_w144_nominal": true,
+      "nominal_02_KDFW_18R_w242_nominal": true
+    },
+    "hand_chart_only_complete_capture_wide": {
+      "burst_00_KDFW_18R_w012_burst": false,
+      "burst_01_KDFW_18R_w134_burst": true,
+      "burst_02_KDFW_18R_w020_burst": true,
+      "nominal_00_KDFW_18R_w026_nominal": true,
+      "nominal_01_KDFW_18R_w144_nominal": false,
+      "nominal_02_KDFW_18R_w242_nominal": false
+    }
+  },
+  "timings_s": {
+    "free_sequencer_s": 17.52698279998731,
+    "phase1_lam0_s": 103.06091169998399,
+    "phase1_regularized_s": 97.93081849999726,
+    "extract_s": 23.25550630001817,
+    "polish_s": 53.5863612999965,
+    "chart_replays_s": 49.36246949998895,
+    "robustness_s": 338.6569230000023,
+    "total_s": 696.297527799994
+  }
+}

@@ -1,12 +1,7 @@
-"""Inner loop: per-wave chart-neutral sequencer (plan §3).
+"""Inner loop: per-wave chart-neutral sequencer (plan section 3).
 
-Implemented:
-
-- ``grammar``: SPEED / VECTOR / ARC edit tokens, edit chains, stabilized FAF join.
-- ``cps``: constrained position shifting (eligibility + deadlines) and the
-  beam-state target slot time at the FAF.
-
-Planned (see docs/src/README.md): Stage 1 kinematic pre-screen, Stage 2
-strangetide 4D verification with tiered widening, priority-ordered beam search,
-1-opt refinement.
+Contains the edit grammar (``grammar``), constrained position shifting (``cps``), candidate
+generation (``candidates``), the Stage 1 kinematic pre-screen and its calibration
+(``prescreen``), the Strangetide adapter and edit compiler (``simulator``), and the CPS beam
+sequencer with tiered widening and 1-opt refinement (``sequencer``). See docs/src/inner/README.md.
 """

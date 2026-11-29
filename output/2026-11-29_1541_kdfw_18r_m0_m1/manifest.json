@@ -1,0 +1,952 @@
+{
+  "created": "2026-11-29T15:41:26",
+  "script": "scripts/run_m1_kdfw_experiment.py",
+  "git": {
+    "mountaincarve_commit": "940cc7bd4f1cfb8492e93de83533437629de1928",
+    "mountaincarve_dirty": true,
+    "mountaincarve_dirty_files": 49,
+    "strangetide_commit": "b5785e13d19687c06714a60f37c6193dac00c2f1"
+  },
+  "input_files": [
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2025-11-19.parquet",
+      "bytes": 85799,
+      "sha256": "1fdc26b222218a9697c6e86e44023e4fb2e9343a190d4075fcfe9cce75e2c8ca"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2025-11-20.parquet",
+      "bytes": 33360,
+      "sha256": "395f5173e9cfe46d5b53ec321b982439007848d7e1c7e7685c13c42608b693d9"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2025-12-17.parquet",
+      "bytes": 82981,
+      "sha256": "dedb175a2e6ef535ea704bdb85061243b959e28228aec71346e9c147368a6750"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2025-12-18.parquet",
+      "bytes": 36365,
+      "sha256": "f8182d00539be980c261ec98bf342c843bea2bbb1c5c4a0ab9b2e583cbc7ae50"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-01-14.parquet",
+      "bytes": 78259,
+      "sha256": "f112d71048cf093f597d46017cb06e909c735b0ff3db17172381f990386cfe51"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-01-15.parquet",
+      "bytes": 35505,
+      "sha256": "cba0bdf8054b345421f82a88892b88c0b269c2a890607a1f02e697a17859152b"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-02-18.parquet",
+      "bytes": 80060,
+      "sha256": "35d5c7d1f244784040a0a6237d9e5ca742cca75861d2703db5d01e5bb95bc90a"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-02-19.parquet",
+      "bytes": 34349,
+      "sha256": "f74ab4ede0265161c7ce15329e793588dd923436d162fabaa7fcf2c64f8479dd"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-03-18.parquet",
+      "bytes": 90140,
+      "sha256": "87b7b68a2c2dffd2ed41360acb7deb8eda5b55c998a226046a431d00794136de"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-03-19.parquet",
+      "bytes": 34656,
+      "sha256": "38defb33db6574f646e0ffa59a8ad67a68e059af7eab22436421d97af0cda973"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-04-15.parquet",
+      "bytes": 88482,
+      "sha256": "148cba9d84b7181dea929c698cd99bdc8511589bd9811e42c8ae90ea8c66f598"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-04-16.parquet",
+      "bytes": 34712,
+      "sha256": "8364a3ff09e23cc7cd806f421265a46d928c76216191757f33b160a11c78da4c"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-05-13.parquet",
+      "bytes": 90636,
+      "sha256": "65cd9daf6c97037dbfcbf9492d333874430e7cd1a65087873023539e8b11456a"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-05-14.parquet",
+      "bytes": 33799,
+      "sha256": "fde4220816efa86f4a33f96a46565a0ad28d380d4d9288ce9570908f1c3412c0"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-06-17.parquet",
+      "bytes": 95851,
+      "sha256": "262ee1993e4fa07ce990982ca8a8cac151814490719a143d4eaa2d292a319da5"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-06-18.parquet",
+      "bytes": 35764,
+      "sha256": "b62f1209026a3028b0116f84764a67201096b22bb59a3c70e9b2345a755490bc"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-07-15.parquet",
+      "bytes": 93527,
+      "sha256": "4e5082b7852a2e9ba4be18e57646ed26881826226a02c174d094a949ea2fc2e7"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-07-16.parquet",
+      "bytes": 37234,
+      "sha256": "099f923bfedda59d2ae3854e101011e7cab2723f71955dd45fae67c1e0416d52"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-08-12.parquet",
+      "bytes": 94155,
+      "sha256": "6abcdf0f30ca043964ecb81e269c63a2c6f83f67f5e88be619f036301af8ef20"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-08-13.parquet",
+      "bytes": 29880,
+      "sha256": "bbd956c87c1b3c8ca46ea54b77746328727cd3d6c4cdd74f58dbeb3046493b5e"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-09-16.parquet",
+      "bytes": 93166,
+      "sha256": "aa002136e74de982caaacd25ffe4cd3b00b62f4f73feb871df1743fc6d486b50"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-09-17.parquet",
+      "bytes": 29434,
+      "sha256": "6739673bb99caa44f12bc6662de971ac422f619a315c19f5518e51111858443c"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-10-14.parquet",
+      "bytes": 95076,
+      "sha256": "96d7d4522aa9e32dd271db179833c8ab4876fd0c98b337d07b0f17809b59b8e9"
+    },
+    {
+      "path": "data\\adsb\\KDFW\\demand\\2026-10-15.parquet",
+      "bytes": 36471,
+      "sha256": "69280d042a6d4e9b961b3d46b2c11fbffd46975f9d825d347871652c65a83b26"
+    }
+  ],
+  "catalog": {
+    "path": "output/2026-11-29_1053_kdfw_seasonal_demand/README.md",
+    "sha256": "801ca99c9e0af8fbcb8497a076f02ff8b30b01079e2dbc87c2f147f11ff58b8a",
+    "curated_local_days": [
+      "2025-11-19",
+      "2025-12-17",
+      "2026-01-14",
+      "2026-02-18",
+      "2026-03-18",
+      "2026-04-15",
+      "2026-05-13",
+      "2026-06-17",
+      "2026-07-15",
+      "2026-08-12",
+      "2026-09-16",
+      "2026-10-14"
+    ]
+  },
+  "excluded_files_present_on_disk": [
+    "2025-11-12.parquet",
+    "2025-11-13.parquet"
+  ],
+  "wave_selection": {
+    "max_waves": 5000,
+    "n_nominal": 3,
+    "n_burst": 3,
+    "compress_burst_factor": 0.75,
+    "n_windows_total": 461,
+    "n_windows_both_streams": 406,
+    "n_natural_nominal_pool": 323,
+    "bursts_are_time_compressed": true
+  },
+  "waves": [
+    {
+      "wave_id": "burst_00_KDFW_18R_w012_burst",
+      "kind": "burst",
+      "streams": {
+        "SW": 4,
+        "NW": 3
+      },
+      "mean_gap_s": 25.6,
+      "t0_utc": "2025-11-19T16:57:33+00:00",
+      "source_meta": {
+        "airport": "KDFW",
+        "runway": "18R",
+        "t0_unix": 1763571453,
+        "n_flights": 7,
+        "mean_gap_s": 25.6,
+        "compressed_by": 0.75
+      },
+      "selection": {
+        "orig_wave_id": "KDFW_18R_w012_burst",
+        "orig_kind": "burst",
+        "natural_mean_gap_s": 34.2,
+        "label_ok": true
+      },
+      "flights": [
+        {
+          "flight_id": "ac51b2-1763572685",
+          "stream": "SW",
+          "entry_time_s": 0.0,
+          "entry_x_nm": 30.584,
+          "entry_y_nm": -22.553,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "aa88d2-1763572429",
+          "stream": "NW",
+          "entry_time_s": 22.5,
+          "entry_x_nm": -22.67,
+          "entry_y_nm": -30.497,
+          "entry_alt_ft": 13019.345271190732,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "aab396-1763572786",
+          "stream": "SW",
+          "entry_time_s": 54.8,
+          "entry_x_nm": 30.553,
+          "entry_y_nm": -22.594,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "H"
+        },
+        {
+          "flight_id": "a777bf-1763572510",
+          "stream": "NW",
+          "entry_time_s": 71.2,
+          "entry_x_nm": -21.669,
+          "entry_y_nm": -31.216,
+          "entry_alt_ft": 13110.98529802482,
+          "entry_cas_kt": 260.95,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a2af23-1763572884",
+          "stream": "SW",
+          "entry_time_s": 108.0,
+          "entry_x_nm": 28.955,
+          "entry_y_nm": -24.61,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "H"
+        },
+        {
+          "flight_id": "a091d5-1763572606",
+          "stream": "NW",
+          "entry_time_s": 133.5,
+          "entry_x_nm": -22.658,
+          "entry_y_nm": -30.506,
+          "entry_alt_ft": 12936.518324187906,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a1427f-1763572962",
+          "stream": "SW",
+          "entry_time_s": 153.8,
+          "entry_x_nm": 27.251,
+          "entry_y_nm": -26.484,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "L"
+        }
+      ]
+    },
+    {
+      "wave_id": "burst_01_KDFW_18R_w134_burst",
+      "kind": "burst",
+      "streams": {
+        "SW": 3,
+        "NW": 2
+      },
+      "mean_gap_s": 37.3,
+      "t0_utc": "2026-03-18T14:52:16+00:00",
+      "source_meta": {
+        "airport": "KDFW",
+        "runway": "18R",
+        "t0_unix": 1773845536,
+        "n_flights": 5,
+        "mean_gap_s": 37.3,
+        "compressed_by": 0.75
+      },
+      "selection": {
+        "orig_wave_id": "KDFW_18R_w134_burst",
+        "orig_kind": "burst",
+        "natural_mean_gap_s": 49.8,
+        "label_ok": true
+      },
+      "flights": [
+        {
+          "flight_id": "ad385f-1773846631",
+          "stream": "SW",
+          "entry_time_s": 0.0,
+          "entry_x_nm": 30.51,
+          "entry_y_nm": -22.653,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "aa4322-1773846386",
+          "stream": "NW",
+          "entry_time_s": 1.5,
+          "entry_x_nm": -22.669,
+          "entry_y_nm": -30.498,
+          "entry_alt_ft": 12448.655101781305,
+          "entry_cas_kt": 262.65,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a10bbc-1773846745",
+          "stream": "SW",
+          "entry_time_s": 63.8,
+          "entry_x_nm": 29.878,
+          "entry_y_nm": -23.48,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a4ee2e-1773846466",
+          "stream": "NW",
+          "entry_time_s": 66.8,
+          "entry_x_nm": -21.701,
+          "entry_y_nm": -31.194,
+          "entry_alt_ft": 12378.153196399351,
+          "entry_cas_kt": 258.64,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a9a404-1773846909",
+          "stream": "SW",
+          "entry_time_s": 149.2,
+          "entry_x_nm": 29.23,
+          "entry_y_nm": -24.282,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        }
+      ]
+    },
+    {
+      "wave_id": "burst_02_KDFW_18R_w020_burst",
+      "kind": "burst",
+      "streams": {
+        "NW": 4,
+        "SW": 3
+      },
+      "mean_gap_s": 39.6,
+      "t0_utc": "2025-11-19T18:58:29+00:00",
+      "source_meta": {
+        "airport": "KDFW",
+        "runway": "18R",
+        "t0_unix": 1763578709,
+        "n_flights": 7,
+        "mean_gap_s": 39.6,
+        "compressed_by": 0.75
+      },
+      "selection": {
+        "orig_wave_id": "KDFW_18R_w020_burst",
+        "orig_kind": "burst",
+        "natural_mean_gap_s": 52.8,
+        "label_ok": true
+      },
+      "flights": [
+        {
+          "flight_id": "a32056-1763579631",
+          "stream": "NW",
+          "entry_time_s": 0.0,
+          "entry_x_nm": -24.061,
+          "entry_y_nm": -29.412,
+          "entry_alt_ft": 12539.23895507615,
+          "entry_cas_kt": 244.8,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a283ed-1763579720",
+          "stream": "NW",
+          "entry_time_s": 54.0,
+          "entry_x_nm": -21.854,
+          "entry_y_nm": -31.087,
+          "entry_alt_ft": 13527.73623470742,
+          "entry_cas_kt": 254.73,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a38c64-1763580053",
+          "stream": "SW",
+          "entry_time_s": 86.2,
+          "entry_x_nm": 26.538,
+          "entry_y_nm": -27.198,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a70c67-1763579794",
+          "stream": "NW",
+          "entry_time_s": 126.8,
+          "entry_x_nm": -22.67,
+          "entry_y_nm": -30.497,
+          "entry_alt_ft": 13637.29045581792,
+          "entry_cas_kt": 259.98,
+          "wake": "M"
+        },
+        {
+          "flight_id": "acdd1b-1763580127",
+          "stream": "SW",
+          "entry_time_s": 159.8,
+          "entry_x_nm": 28.191,
+          "entry_y_nm": -25.481,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a0d561-1763579883",
+          "stream": "NW",
+          "entry_time_s": 193.5,
+          "entry_x_nm": -21.7,
+          "entry_y_nm": -31.195,
+          "entry_alt_ft": 12830.91425102697,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "aa883e-1763580219",
+          "stream": "SW",
+          "entry_time_s": 237.8,
+          "entry_x_nm": 28.983,
+          "entry_y_nm": -24.576,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "H"
+        }
+      ]
+    },
+    {
+      "wave_id": "nominal_00_KDFW_18R_w026_nominal",
+      "kind": "nominal",
+      "streams": {
+        "NW": 3,
+        "SW": 4
+      },
+      "mean_gap_s": 95.0,
+      "t0_utc": "2025-11-19T20:57:51+00:00",
+      "source_meta": {
+        "airport": "KDFW",
+        "runway": "18R",
+        "t0_unix": 1763585871,
+        "n_flights": 7,
+        "mean_gap_s": 95.0
+      },
+      "selection": {
+        "orig_wave_id": "KDFW_18R_w026_nominal",
+        "orig_kind": "nominal",
+        "natural_mean_gap_s": 95.0,
+        "label_ok": true
+      },
+      "flights": [
+        {
+          "flight_id": "abb3b6-1763586818",
+          "stream": "NW",
+          "entry_time_s": 0.0,
+          "entry_x_nm": -22.663,
+          "entry_y_nm": -30.503,
+          "entry_alt_ft": 12462.920973769622,
+          "entry_cas_kt": 274.34,
+          "wake": "M"
+        },
+        {
+          "flight_id": "ab34a7-1763587118",
+          "stream": "SW",
+          "entry_time_s": 7.0,
+          "entry_x_nm": 30.609,
+          "entry_y_nm": -22.519,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "H"
+        },
+        {
+          "flight_id": "a9af3e-1763587207",
+          "stream": "SW",
+          "entry_time_s": 77.0,
+          "entry_x_nm": 27.396,
+          "entry_y_nm": -26.333,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a32bf3-1763587007",
+          "stream": "NW",
+          "entry_time_s": 154.0,
+          "entry_x_nm": -21.698,
+          "entry_y_nm": -31.196,
+          "entry_alt_ft": 12768.120678781697,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a0d374-1763587414",
+          "stream": "SW",
+          "entry_time_s": 440.0,
+          "entry_x_nm": 26.525,
+          "entry_y_nm": -27.21,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "H"
+        },
+        {
+          "flight_id": "a704f9-1763587331",
+          "stream": "NW",
+          "entry_time_s": 546.0,
+          "entry_x_nm": -21.715,
+          "entry_y_nm": -31.184,
+          "entry_alt_ft": 11973.922146987938,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a9d44c-1763587630",
+          "stream": "SW",
+          "entry_time_s": 570.0,
+          "entry_x_nm": 29.651,
+          "entry_y_nm": -23.766,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        }
+      ]
+    },
+    {
+      "wave_id": "nominal_01_KDFW_18R_w144_nominal",
+      "kind": "nominal",
+      "streams": {
+        "NW": 5,
+        "SW": 2
+      },
+      "mean_gap_s": 123.2,
+      "t0_utc": "2026-03-18T18:47:01+00:00",
+      "source_meta": {
+        "airport": "KDFW",
+        "runway": "18R",
+        "t0_unix": 1773859621,
+        "n_flights": 7,
+        "mean_gap_s": 123.2
+      },
+      "selection": {
+        "orig_wave_id": "KDFW_18R_w144_nominal",
+        "orig_kind": "nominal",
+        "natural_mean_gap_s": 123.2,
+        "label_ok": true
+      },
+      "flights": [
+        {
+          "flight_id": "a555c3-1773860488",
+          "stream": "NW",
+          "entry_time_s": 0.0,
+          "entry_x_nm": -21.709,
+          "entry_y_nm": -31.188,
+          "entry_alt_ft": 12645.928973045786,
+          "entry_cas_kt": 256.96,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a59d63-1773860568",
+          "stream": "NW",
+          "entry_time_s": 91.0,
+          "entry_x_nm": -22.321,
+          "entry_y_nm": -30.753,
+          "entry_alt_ft": 11215.249699702332,
+          "entry_cas_kt": 275.0,
+          "wake": "L"
+        },
+        {
+          "flight_id": "accd13-1773861007",
+          "stream": "SW",
+          "entry_time_s": 297.0,
+          "entry_x_nm": 31.159,
+          "entry_y_nm": -21.751,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "H"
+        },
+        {
+          "flight_id": "a07f46-1773860929",
+          "stream": "NW",
+          "entry_time_s": 478.0,
+          "entry_x_nm": -28.968,
+          "entry_y_nm": -24.594,
+          "entry_alt_ft": 13673.04477879047,
+          "entry_cas_kt": 275.0,
+          "wake": "L"
+        },
+        {
+          "flight_id": "780a3f-1773861290",
+          "stream": "SW",
+          "entry_time_s": 519.0,
+          "entry_x_nm": 26.536,
+          "entry_y_nm": -27.2,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "H"
+        },
+        {
+          "flight_id": "a6ec56-1773861112",
+          "stream": "NW",
+          "entry_time_s": 635.0,
+          "entry_x_nm": -21.721,
+          "entry_y_nm": -31.18,
+          "entry_alt_ft": 13835.21993507271,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "a32893-1773861202",
+          "stream": "NW",
+          "entry_time_s": 739.0,
+          "entry_x_nm": -21.934,
+          "entry_y_nm": -31.03,
+          "entry_alt_ft": 12149.057297294086,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        }
+      ]
+    },
+    {
+      "wave_id": "nominal_02_KDFW_18R_w242_nominal",
+      "kind": "nominal",
+      "streams": {
+        "NW": 3,
+        "SW": 3
+      },
+      "mean_gap_s": 146.8,
+      "t0_utc": "2026-05-13T14:45:12+00:00",
+      "source_meta": {
+        "airport": "KDFW",
+        "runway": "18R",
+        "t0_unix": 1778683512,
+        "n_flights": 6,
+        "mean_gap_s": 146.8
+      },
+      "selection": {
+        "orig_wave_id": "KDFW_18R_w242_nominal",
+        "orig_kind": "nominal",
+        "natural_mean_gap_s": 146.8,
+        "label_ok": true
+      },
+      "flights": [
+        {
+          "flight_id": "a21c4c-1778684413",
+          "stream": "NW",
+          "entry_time_s": 0.0,
+          "entry_x_nm": -28.974,
+          "entry_y_nm": -24.587,
+          "entry_alt_ft": 14307.52956263276,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "0d0d92-1778684814",
+          "stream": "SW",
+          "entry_time_s": 29.0,
+          "entry_x_nm": 30.736,
+          "entry_y_nm": -22.345,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "adc65e-1778684549",
+          "stream": "NW",
+          "entry_time_s": 202.0,
+          "entry_x_nm": -21.698,
+          "entry_y_nm": -31.196,
+          "entry_alt_ft": 13013.460531024783,
+          "entry_cas_kt": 274.15,
+          "wake": "L"
+        },
+        {
+          "flight_id": "ac6445-1778684918",
+          "stream": "SW",
+          "entry_time_s": 283.0,
+          "entry_x_nm": 26.541,
+          "entry_y_nm": -27.196,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "H"
+        },
+        {
+          "flight_id": "acf486-1778684721",
+          "stream": "NW",
+          "entry_time_s": 377.0,
+          "entry_x_nm": -22.617,
+          "entry_y_nm": -30.536,
+          "entry_alt_ft": 12582.901981707377,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        },
+        {
+          "flight_id": "aa2311-1778685210",
+          "stream": "SW",
+          "entry_time_s": 734.0,
+          "entry_x_nm": 26.523,
+          "entry_y_nm": -27.213,
+          "entry_alt_ft": 15000.0,
+          "entry_cas_kt": 275.0,
+          "wake": "M"
+        }
+      ]
+    }
+  ],
+  "env": {
+    "name": "KDFW_18R_two_stream",
+    "grid": {
+      "x0": -60.0,
+      "y0": -60.0,
+      "cell_nm": 2.0,
+      "nx": 50,
+      "ny": 40,
+      "z_edges": [
+        1000.0,
+        3000.0,
+        5000.0,
+        7000.0,
+        9000.0,
+        11000.0,
+        13000.0,
+        15000.0,
+        19000.0,
+        25000.0
+      ]
+    },
+    "faf_gate": {
+      "alt_min_ft": 2400.0,
+      "alt_max_ft": 3800.0,
+      "cas_min_kt": 150.0,
+      "cas_max_kt": 210.0,
+      "min_stabilized_nm": 4.0,
+      "final_xtrack_tol_nm": 0.5,
+      "final_heading_tol_deg": 15.0,
+      "faf_capture_radius_nm": 0.75,
+      "stabilized_len_tol_nm": 0.1
+    },
+    "keep_outs": [
+      {
+        "name": "east_parallel_departures",
+        "polygon_nm": [
+          [
+            15.0,
+            7.0
+          ],
+          [
+            15.0,
+            35.0
+          ],
+          [
+            -35.0,
+            35.0
+          ],
+          [
+            -35.0,
+            7.0
+          ]
+        ],
+        "z_min_ft": 0.0,
+        "z_max_ft": 18000.0
+      },
+      {
+        "name": "south_departure_climb",
+        "polygon_nm": [
+          [
+            3.5,
+            -5.0
+          ],
+          [
+            3.5,
+            7.0
+          ],
+          [
+            22.0,
+            7.0
+          ],
+          [
+            22.0,
+            -5.0
+          ]
+        ],
+        "z_min_ft": 0.0,
+        "z_max_ft": 12000.0
+      }
+    ],
+    "cost_weights": {
+      "w_fuel": 1.0,
+      "w_delay": 1.5,
+      "w_tok": 15.0,
+      "w_cross": 40.0
+    },
+    "vertical_sep_ft": 1000.0,
+    "wake_time_sep_s": {
+      "L>L": 80.0,
+      "L>M": 80.0,
+      "L>H": 80.0,
+      "M>L": 110.0,
+      "M>M": 85.0,
+      "M>H": 85.0,
+      "H>L": 150.0,
+      "H>M": 120.0,
+      "H>H": 95.0
+    },
+    "wake_horiz_sep_nm": {
+      "L>L": 3.0,
+      "L>M": 3.0,
+      "L>H": 3.0,
+      "M>L": 4.0,
+      "M>M": 3.0,
+      "M>H": 3.0,
+      "H>L": 6.0,
+      "H>M": 5.0,
+      "H>H": 4.0
+    }
+  },
+  "configs": {
+    "sequencer": {
+      "beam_width": 3,
+      "cps": 2,
+      "n_candidates": 36,
+      "top_k": 6,
+      "eta_tol_s": 35.0,
+      "widened_eta_tol_s": 120.0,
+      "run_1opt": true,
+      "n_1opt_flights": 2,
+      "disable_prescreen": false,
+      "seed": 0,
+      "n_alternatives": 3
+    },
+    "phase1_regularized": {
+      "explore_iters": 4,
+      "stage_a_frac": 0.25,
+      "sigma_start_nm": 4.0,
+      "sigma_end_nm": 0.5,
+      "alpha_start": 0.85,
+      "eps_start": 0.5,
+      "ema_eta": 0.4,
+      "min_batch_size": 4,
+      "mm_iters": 5,
+      "lam_final": 12.0,
+      "alpha_final": 0.5,
+      "eps_final": 0.05,
+      "mm_sigma_nm": 0.0,
+      "mm_rho_tol": 0.02,
+      "mm_obj_tol": 0.001,
+      "motif_max_per_bucket": 8,
+      "motif_decay": 0.8,
+      "motif_max_stale_iters": 8,
+      "retry_beam_factor": 2.0,
+      "retry_cand_factor": 1.5,
+      "retry_topk_factor": 1.5
+    },
+    "phase1_ablation_lam0": {
+      "explore_iters": 4,
+      "stage_a_frac": 0.25,
+      "sigma_start_nm": 4.0,
+      "sigma_end_nm": 0.5,
+      "alpha_start": 0.85,
+      "eps_start": 0.5,
+      "ema_eta": 0.4,
+      "min_batch_size": 4,
+      "mm_iters": 5,
+      "lam_final": 0.0,
+      "alpha_final": 0.5,
+      "eps_final": 0.05,
+      "mm_sigma_nm": 0.0,
+      "mm_rho_tol": 0.02,
+      "mm_obj_tol": 0.001,
+      "motif_max_per_bucket": 8,
+      "motif_decay": 0.8,
+      "motif_max_stale_iters": 8,
+      "retry_beam_factor": 2.0,
+      "retry_cand_factor": 1.5,
+      "retry_topk_factor": 1.5
+    },
+    "chart_sequencer_node": {
+      "turn_in_mode": "turn_in_node",
+      "beam_width": 3,
+      "cps": 2,
+      "allow_off_chart_fallback": false,
+      "seed": 0,
+      "entry_capture_nm": 9.0,
+      "max_intercept_turn_deg": 90.0,
+      "max_join_angle_deg": 30.0,
+      "turn_in_fractions": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "min_turn_in_leg_nm": 0.5
+    },
+    "chart_sequencer_distance": {
+      "turn_in_mode": "turn_in_distance",
+      "beam_width": 3,
+      "cps": 2,
+      "allow_off_chart_fallback": false,
+      "seed": 0,
+      "entry_capture_nm": 9.0,
+      "max_intercept_turn_deg": 90.0,
+      "max_join_angle_deg": 30.0,
+      "turn_in_fractions": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "min_turn_in_leg_nm": 0.5
+    },
+    "extract_chart_kwargs": {
+      "name": "phase2_extracted",
+      "other": "library defaults (cluster_tol_nm=4.5, rdp_eps_nm=1.8, rare_frac=0.15, max_degradation_frac=0.10, max_branches_per_stream=4, max_cas_kt=280, ...)",
+      "prune_config": "chart_sequencer_node"
+    },
+    "polish": {
+      "max_evals": 12,
+      "step_nm": 1.5,
+      "config": "chart_sequencer_node"
+    },
+    "robustness": {
+      "shift_nm": 1.0,
+      "seed": 7,
+      "phase1": {
+        "explore_iters": 4,
+        "stage_a_frac": 0.25,
+        "sigma_start_nm": 4.0,
+        "sigma_end_nm": 0.5,
+        "alpha_start": 0.85,
+        "eps_start": 0.5,
+        "ema_eta": 0.4,
+        "min_batch_size": 4,
+        "mm_iters": 5,
+        "lam_final": 12.0,
+        "alpha_final": 0.5,
+        "eps_final": 0.05,
+        "mm_sigma_nm": 0.0,
+        "mm_rho_tol": 0.02,
+        "mm_obj_tol": 0.001,
+        "motif_max_per_bucket": 8,
+        "motif_decay": 0.8,
+        "motif_max_stale_iters": 8,
+        "retry_beam_factor": 2.0,
+        "retry_cand_factor": 1.5,
+        "retry_topk_factor": 1.5
+      }
+    },
+    "calibration": {
+      "entry_capture_nm_decision": 9.0
+    }
+  }
+}

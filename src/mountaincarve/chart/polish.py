@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from mountaincarve.chart.extract import ChartBranch, ProcedureChart
 from mountaincarve.chart.sequencer import ChartSequencerConfig, TurnInMode, solve_wave_on_chart
+from mountaincarve.chart.validate import validate_branch
 from mountaincarve.env import ArrivalWave, TmaEnvironment
-from mountaincarve.inner.simulator import StrangetideSimulator, WaypointNode
+from mountaincarve.inner.simulator import StrangetideSimulator
+
+COST_TOL = 1e-3
+
+# Per-wave outcome: wave_id -> J_ops when chart-only feasible, None otherwise.
+_WaveCosts = dict[str, float | None]
 
 
 @dataclass(frozen=True)
@@ -25,25 +32,42 @@ class PolishResult:
     final_mean_j_ops: float
     n_evals: int
     n_improvements: int
+    initial_complete_wave_ids: tuple[str, ...] = ()
+    final_complete_wave_ids: tuple[str, ...] = ()
+    n_rejected_invalid: int = 0
+    final_step_nm: float = math.nan
 
 
-def _score_chart(
+def _solve_waves(
     chart: ProcedureChart,
     waves: Sequence[ArrivalWave],
     env: TmaEnvironment,
     sim: StrangetideSimulator,
     cfg: ChartSequencerConfig,
-) -> tuple[int, float]:
-    """Primary: maximize complete chart-only waves; secondary: minimize mean J_ops."""
-    complete = 0
-    costs: list[float] = []
+) -> _WaveCosts:
+    out: _WaveCosts = {}
     for w in waves:
         sol = solve_wave_on_chart(w, chart, env, sim, config=cfg)
-        if sol.chart_only_feasible:
-            complete += 1
-            costs.append(sol.j_ops)
-    mean_j = float(np.mean(costs)) if costs else math.inf
-    return complete, mean_j
+        out[w.wave_id] = float(sol.j_ops) if sol.chart_only_feasible else None
+    return out
+
+
+def _complete(costs: _WaveCosts) -> dict[str, float]:
+    return {wid: c for wid, c in costs.items() if c is not None}
+
+
+def _mean(vals: Sequence[float]) -> float:
+    return float(np.mean(vals)) if len(vals) else math.inf
+
+
+def _is_improvement(cand: _WaveCosts, inc: _WaveCosts) -> bool:
+    """Paired acceptance: complete set must be a superset; equal sets need lower mean cost."""
+    c, i = _complete(cand), _complete(inc)
+    if not set(i) <= set(c):
+        return False
+    if len(c) > len(i):
+        return True
+    return _mean([c[w] for w in i]) + COST_TOL < _mean(list(i.values()))
 
 
 def _perturb_node(
@@ -51,32 +75,29 @@ def _perturb_node(
 ) -> ProcedureChart:
     br = chart.branches[branch_idx]
     nd = br.nodes[node_idx]
-    new_nd = WaypointNode(
-        x_nm=nd.x_nm + dx_nm,
-        y_nm=nd.y_nm + dy_nm,
-        kind=nd.kind,
-        center_x_nm=nd.center_x_nm,
-        center_y_nm=nd.center_y_nm,
-        radius_nm=nd.radius_nm,
-        turn_left=nd.turn_left,
-        ident=nd.ident,
-    )
+    new_nd = replace(nd, x_nm=nd.x_nm + dx_nm, y_nm=nd.y_nm + dy_nm)
     new_nodes = br.nodes[:node_idx] + (new_nd,) + br.nodes[node_idx + 1 :]
-    new_br = ChartBranch(
-        branch_id=br.branch_id,
-        entry_fix=br.entry_fix,
-        nodes=new_nodes,
-        support_count=br.support_count,
-        wave_ids=br.wave_ids,
-        median_delay_s=br.median_delay_s,
+    new_br = replace(br, nodes=new_nodes)
+    return replace(
+        chart, branches=chart.branches[:branch_idx] + (new_br,) + chart.branches[branch_idx + 1 :]
     )
-    new_branches = chart.branches[:branch_idx] + (new_br,) + chart.branches[branch_idx + 1 :]
-    return ProcedureChart(
-        name=chart.name,
-        branches=new_branches,
-        transition_graph=chart.transition_graph,
-        pruning_log=chart.pruning_log,
-    )
+
+
+def _movable_nodes(chart: ProcedureChart) -> list[tuple[int, int]]:
+    """Interior TF nodes (not IF/JOIN/FAF) that are not adjacent to an RF arc."""
+    coords: list[tuple[int, int]] = []
+    for bi, br in enumerate(chart.branches):
+        for ni in range(1, max(1, len(br.nodes) - 2)):
+            if br.nodes[ni].kind != "TF":
+                continue
+            if br.nodes[ni - 1].kind == "RF" or br.nodes[ni + 1].kind == "RF":
+                continue  # the arc is fitted to this node's position; moving it breaks the fillet
+            coords.append((bi, ni))
+    return coords
+
+
+def _violation_counts(branch: ChartBranch, env: TmaEnvironment, max_cas_kt: float) -> Counter[str]:
+    return Counter(v.kind for v in validate_branch(branch, env, max_cas_kt=max_cas_kt))
 
 
 def polish_chart(
@@ -88,43 +109,66 @@ def polish_chart(
     max_evals: int = 20,
     step_nm: float = 1.5,
     turn_in_mode: TurnInMode = "turn_in_node",
+    config: ChartSequencerConfig | None = None,
+    min_step_nm: float = 0.25,
+    max_cas_kt: float = 280.0,
 ) -> PolishResult:
-    """Coordinate search over interior TF waypoint ``(x, y)`` coordinates."""
-    cfg = ChartSequencerConfig(turn_in_mode=turn_in_mode, beam_width=2, cps=2)
+    """Coordinate search over interior TF waypoint ``(x, y)`` coordinates.
+
+    A candidate is accepted only if it completes every wave the incumbent completes (and either
+    more waves, or the same waves at lower mean ``J_ops``) and introduces no new geometry
+    violation on the edited branch. After a pass with no accepted move the step is halved until
+    ``min_step_nm`` or the ``max_evals`` budget is reached. ``config`` is the sequencer setting
+    used for scoring (default: beam 2, cps 2, with ``turn_in_mode``).
+    """
+    cfg = config or ChartSequencerConfig(turn_in_mode=turn_in_mode, beam_width=2, cps=2)
     best_chart = chart
-    init_comp, init_j = _score_chart(best_chart, waves, env, sim, cfg)
-    best_comp, best_j = init_comp, init_j
+    best = _solve_waves(best_chart, waves, env, sim, cfg)
+    init = dict(best)
     n_evals = 1
     n_impr = 0
+    n_rejected = 0
 
-    # Collect interior TF waypoints (skip index 0 = IF, and last 2 = JOIN, FAF)
-    coords: list[tuple[int, int]] = []
-    for bi, br in enumerate(best_chart.branches):
-        for ni in range(1, max(1, len(br.nodes) - 2)):
-            if br.nodes[ni].kind == "TF":
-                coords.append((bi, ni))
+    coords = _movable_nodes(best_chart)
+    step = float(step_nm)
+    while coords and step >= min_step_nm - 1e-12 and n_evals < max_evals:
+        improved = False
+        for bi, ni in coords:
+            for ddx, ddy in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+                if n_evals >= max_evals:
+                    break
+                cand = _perturb_node(best_chart, bi, ni, ddx * step, ddy * step)
+                old_br, new_br = best_chart.branches[bi], cand.branches[bi]
+                old_v = _violation_counts(old_br, env, max_cas_kt)
+                new_v = _violation_counts(new_br, env, max_cas_kt)
+                if any(new_v[k] > old_v[k] for k in new_v):
+                    n_rejected += 1
+                    continue
+                # Only waves with a flight entering at the edited fix can change.
+                affected = [
+                    w for w in waves if any(f.entry_fix == new_br.entry_fix for f in w.flights)
+                ]
+                cand_costs = dict(best)
+                cand_costs.update(_solve_waves(cand, affected, env, sim, cfg))
+                n_evals += 1
+                if _is_improvement(cand_costs, best):
+                    best_chart, best = cand, cand_costs
+                    n_impr += 1
+                    improved = True
+        if not improved:
+            step /= 2.0
 
-    directions = ((step_nm, 0.0), (-step_nm, 0.0), (0.0, step_nm), (0.0, -step_nm))
-    for bi, ni in coords:
-        for dx, dy in directions:
-            if n_evals >= max_evals:
-                break
-            cand = _perturb_node(best_chart, bi, ni, dx, dy)
-            comp, j_ops = _score_chart(cand, waves, env, sim, cfg)
-            n_evals += 1
-            if (comp > best_comp) or (comp == best_comp and j_ops + 1e-3 < best_j):
-                best_chart, best_comp, best_j = cand, comp, j_ops
-                n_impr += 1
-                break
-        if n_evals >= max_evals:
-            break
-
+    ci, cb = _complete(init), _complete(best)
     return PolishResult(
         chart=best_chart,
-        initial_complete_waves=init_comp,
-        final_complete_waves=best_comp,
-        initial_mean_j_ops=init_j,
-        final_mean_j_ops=best_j,
+        initial_complete_waves=len(ci),
+        final_complete_waves=len(cb),
+        initial_mean_j_ops=_mean(list(ci.values())),
+        final_mean_j_ops=_mean(list(cb.values())),
         n_evals=n_evals,
         n_improvements=n_impr,
+        initial_complete_wave_ids=tuple(sorted(ci)),
+        final_complete_wave_ids=tuple(sorted(cb)),
+        n_rejected_invalid=n_rejected,
+        final_step_nm=step,
     )

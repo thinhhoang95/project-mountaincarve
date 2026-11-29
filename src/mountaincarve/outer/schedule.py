@@ -44,6 +44,13 @@ class Phase1Config:
 
     # Motif archive
     motif_max_per_bucket: int = 8
+    motif_decay: float = 0.8  # per-outer-iteration decay of motif use weight
+    motif_max_stale_iters: int = 8
+
+    # Pre-MM retry of unsolved waves (zero toll, then widened search at zero toll)
+    retry_beam_factor: float = 2.0
+    retry_cand_factor: float = 1.5
+    retry_topk_factor: float = 1.5
 
 
 def build_explore_schedule(cfg: Phase1Config, n_waves: int) -> list[AnnealStep]:
@@ -76,7 +83,10 @@ def build_explore_schedule(cfg: Phase1Config, n_waves: int) -> list[AnnealStep]:
             sigma = cfg.sigma_start_nm + frac * (cfg.sigma_end_nm - cfg.sigma_start_nm)
             b_sz = min(
                 n_waves,
-                max(cfg.min_batch_size, int(round(cfg.min_batch_size + frac * (n_waves - cfg.min_batch_size)))),
+                max(
+                    cfg.min_batch_size,
+                    int(round(cfg.min_batch_size + frac * (n_waves - cfg.min_batch_size))),
+                ),
             )
             steps.append(
                 AnnealStep(

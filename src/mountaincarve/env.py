@@ -49,6 +49,9 @@ DEFAULT_WAKE_HORIZ_SEP_NM: dict[tuple[WakeClass, WakeClass], float] = {
 
 DEFAULT_VERTICAL_SEP_FT = 1_000.0
 
+# FAF time spacing is checked without hidden slack (float tolerance only)
+FAF_SPACING_TOL_S = 1e-6
+
 
 @dataclass(frozen=True)
 class KeepOutZone:
@@ -65,16 +68,8 @@ class KeepOutZone:
         if self.z_min_ft >= self.z_max_ft:
             raise ValueError("z_min_ft must be < z_max_ft")
 
-    def contains_points(
-        self, x_nm: NDArray[np.float64], y_nm: NDArray[np.float64], z_ft: NDArray[np.float64]
-    ) -> NDArray[np.bool_]:
-        """Vectorized ray-casting point-in-polygon check with altitude band test."""
-        in_z = (z_ft >= self.z_min_ft) & (z_ft <= self.z_max_ft)
-        if not np.any(in_z):
-            return np.zeros_like(in_z, dtype=bool)
-        inside = np.zeros(x_nm.shape, dtype=bool)
-        xs = x_nm[in_z]
-        ys = y_nm[in_z]
+    def _in_polygon(self, xs: NDArray[np.float64], ys: NDArray[np.float64]) -> NDArray[np.bool_]:
+        """Ray-casting point-in-polygon (2D); boundary points are ambiguous here."""
         poly = self.polygon_nm
         n = len(poly)
         hit = np.zeros(xs.shape, dtype=bool)
@@ -86,18 +81,76 @@ class KeepOutZone:
             denom = (y2 - y1) if y2 != y1 else 1.0
             x_int = x1 + (ys - y1) * (x2 - x1) / denom
             hit ^= cond & (xs < x_int)
-        inside[in_z] = hit
+        return hit
+
+    def contains_points(
+        self, x_nm: NDArray[np.float64], y_nm: NDArray[np.float64], z_ft: NDArray[np.float64]
+    ) -> NDArray[np.bool_]:
+        """Vectorized ray-casting point-in-polygon check with altitude band test."""
+        in_z = (z_ft >= self.z_min_ft) & (z_ft <= self.z_max_ft)
+        inside = np.zeros(x_nm.shape, dtype=bool)
+        if not np.any(in_z):
+            return inside
+        inside[in_z] = self._in_polygon(x_nm[in_z], y_nm[in_z])
         return inside
 
     def violated_by(self, xyz: NDArray[np.float64]) -> bool:
-        """Return True if any sample or midpoint of ``xyz`` (n, 3) lies inside the zone."""
+        """Exact test of the piecewise-linear path ``xyz`` (n, 3) against the zone.
+
+        Each segment is clipped to the altitude band (z is linear along a segment), then the
+        clipped 2D segment violates the zone if either end is inside the polygon or it meets
+        any polygon edge. Boundary contact counts as a violation.
+        """
         if len(xyz) == 0:
             return False
         if np.any(self.contains_points(xyz[:, 0], xyz[:, 1], xyz[:, 2])):
             return True
-        if len(xyz) >= 2:
-            mids = 0.5 * (xyz[:-1] + xyz[1:])
-            if np.any(self.contains_points(mids[:, 0], mids[:, 1], mids[:, 2])):
+        if len(xyz) < 2:
+            return False
+        p, q = xyz[:-1], xyz[1:]
+        d = q - p
+        dz = d[:, 2]
+        flat = np.abs(dz) < 1e-12
+        with np.errstate(divide="ignore", invalid="ignore"):
+            s1 = (self.z_min_ft - p[:, 2]) / dz
+            s2 = (self.z_max_ft - p[:, 2]) / dz
+        lo = np.where(flat, 0.0, np.maximum(0.0, np.minimum(s1, s2)))
+        hi = np.where(flat, 1.0, np.minimum(1.0, np.maximum(s1, s2)))
+        band = (p[:, 2] >= self.z_min_ft) & (p[:, 2] <= self.z_max_ft)
+        valid = np.where(flat, band, lo <= hi)
+        if not np.any(valid):
+            return False
+        p, d, lo, hi = p[valid], d[valid], lo[valid], hi[valid]
+        ax = p[:, 0] + lo * d[:, 0]
+        ay = p[:, 1] + lo * d[:, 1]
+        bx = p[:, 0] + hi * d[:, 0]
+        by = p[:, 1] + hi * d[:, 1]
+        if np.any(self._in_polygon(ax, ay)) or np.any(self._in_polygon(bx, by)):
+            return True
+
+        def orient(px, py, qx, qy, rx, ry):  # noqa: ANN001, ANN202
+            o = (qx - px) * (ry - py) - (qy - py) * (rx - px)
+            return np.where(np.abs(o) < 1e-12, 0.0, o)
+
+        poly = self.polygon_nm
+        n = len(poly)
+        for i in range(n):
+            e1x, e1y = poly[i]
+            e2x, e2y = poly[(i + 1) % n]
+            o1 = orient(ax, ay, bx, by, e1x, e1y)
+            o2 = orient(ax, ay, bx, by, e2x, e2y)
+            o3 = orient(e1x, e1y, e2x, e2y, ax, ay)
+            o4 = orient(e1x, e1y, e2x, e2y, bx, by)
+            hit = (o1 * o2 <= 0.0) & (o3 * o4 <= 0.0)
+            col = (o1 == 0.0) & (o2 == 0.0)
+            bbox = (
+                (np.maximum(ax, bx) >= min(e1x, e2x))
+                & (np.minimum(ax, bx) <= max(e1x, e2x))
+                & (np.maximum(ay, by) >= min(e1y, e2y))
+                & (np.minimum(ay, by) <= max(e1y, e2y))
+            )
+            hit = np.where(col, bbox & (o3 == 0.0), hit)
+            if np.any(hit):
                 return True
         return False
 
@@ -114,6 +167,7 @@ class FafGate:
     final_xtrack_tol_nm: float = 0.5
     final_heading_tol_deg: float = 15.0
     faf_capture_radius_nm: float = 0.75
+    stabilized_len_tol_nm: float = 0.1
 
 
 @dataclass(frozen=True)
@@ -227,8 +281,43 @@ class FeasibilityReport:
     sim_failures: tuple[str, ...] = ()
     gate_failures: tuple[str, ...] = ()
     keepout_violations: tuple[str, ...] = ()
-    separation_conflicts: tuple[tuple[str, str, float, float], ...] = ()  # (a, b, min_h_nm, min_v_ft)
+    # (a, b, min_h_nm, min_v_ft)
+    separation_conflicts: tuple[tuple[str, str, float, float], ...] = ()
     n_off_chart: int = 0
+    # (a, b, dt_faf_s, min_t_s): FAF time-spacing failures (kept apart from 4D conflicts)
+    faf_spacing_violations: tuple[tuple[str, str, float, float], ...] = ()
+
+
+def stabilized_final_length_nm(traj: Trajectory4D, gate: FafGate) -> float:
+    """Along-track length (NM) of the stabilized final ending at the trajectory end.
+
+    Walks back from the last sample over the flown ground track. A segment belongs to the
+    stabilized final if both ends satisfy ``|y| <= final_xtrack_tol_nm``, ``x`` strictly
+    increases and the track angle ``atan2(dy, dx)`` is within ``final_heading_tol_deg`` of
+    the inbound course (+x). On the first failing segment the corridor entry is interpolated
+    when only the cross-track limit is violated, so coarse sampling does not under-count.
+    """
+    xy = traj.xyz[:, :2]
+    if len(xy) >= 2:  # drop exactly repeated consecutive points
+        keep = np.concatenate(([True], np.any(np.diff(xy, axis=0) != 0.0, axis=1)))
+        xy = xy[keep]
+    if len(xy) < 2:
+        return 0.0
+    tol_y = gate.final_xtrack_tol_nm
+    d = np.diff(xy, axis=0)
+    dx, dy = d[:, 0], d[:, 1]
+    ang = np.degrees(np.arctan2(dy, dx))
+    shape_ok = (dx > 0.0) & (np.abs(ang) <= gate.final_heading_tol_deg)
+    y_in = np.abs(xy[:, 1]) <= tol_y
+    seg_ok = shape_ok & y_in[:-1] & y_in[1:]
+    bad = np.flatnonzero(~seg_ok)
+    k = int(bad[-1]) if len(bad) else -1  # last failing segment (-1: none)
+    length = float(xy[-1, 0] - xy[k + 1, 0])  # segments k+1.. all ok
+    if k >= 0 and shape_ok[k] and y_in[k + 1] and not y_in[k]:
+        y0, y1 = float(xy[k, 1]), float(xy[k + 1, 1])
+        s0 = (math.copysign(tol_y, y0) - y0) / (y1 - y0)
+        length += (1.0 - s0) * float(dx[k])
+    return length
 
 
 def check_faf_gate(traj: Trajectory4D, gate: FafGate) -> list[str]:
@@ -241,33 +330,116 @@ def check_faf_gate(traj: Trajectory4D, gate: FafGate) -> list[str]:
     if dist_faf > gate.faf_capture_radius_nm:
         errs.append(f"end point {dist_faf:.2f} NM from FAF (> {gate.faf_capture_radius_nm} NM)")
     if not (gate.alt_min_ft <= end_z <= gate.alt_max_ft):
-        errs.append(f"FAF alt {end_z:.0f} ft outside [{gate.alt_min_ft:.0f}, {gate.alt_max_ft:.0f}]")
+        errs.append(
+            f"FAF alt {end_z:.0f} ft outside [{gate.alt_min_ft:.0f}, {gate.alt_max_ft:.0f}]"
+        )
     end_cas = float(traj.cas_kt[-1])
     if not (gate.cas_min_kt <= end_cas <= gate.cas_max_kt):
-        errs.append(f"FAF CAS {end_cas:.1f} kt outside [{gate.cas_min_kt:.0f}, {gate.cas_max_kt:.0f}]")
+        errs.append(
+            f"FAF CAS {end_cas:.1f} kt outside [{gate.cas_min_kt:.0f}, {gate.cas_max_kt:.0f}]"
+        )
 
-    # Stabilized final check: points within [-min_stabilized_nm, 0] along x near end of trajectory
-    # Walk backwards from the end until x <= -min_stabilized_nm.
-    stab_ok = False
-    for idx in range(traj.n_samples - 1, -1, -1):
-        x, y = float(traj.xyz[idx, 0]), float(traj.xyz[idx, 1])
-        if abs(y) > gate.final_xtrack_tol_nm:
-            # Must stay within xtrack tolerance for at least min_stabilized_nm before FAF
-            if idx < traj.n_samples - 1:
-                covered = float(traj.xyz[-1, 0] - traj.xyz[idx + 1, 0])
-                stab_ok = covered >= gate.min_stabilized_nm - 0.35
-            break
-        if x <= -gate.min_stabilized_nm + 0.35:
-            stab_ok = True
-            break
-    if not stab_ok:
-        errs.append(f"stabilized final shorter than {gate.min_stabilized_nm:.1f} NM")
+    stab = stabilized_final_length_nm(traj, gate)
+    if stab < gate.min_stabilized_nm - gate.stabilized_len_tol_nm:
+        errs.append(f"stabilized final {stab:.2f} NM shorter than {gate.min_stabilized_nm:.1f} NM")
     return errs
 
 
 def check_keep_outs(traj: Trajectory4D, keep_outs: Sequence[KeepOutZone]) -> list[str]:
     """Return names of any keep-out zones violated by ``traj``."""
     return [kz.name for kz in keep_outs if kz.violated_by(traj.xyz)]
+
+
+# --------------------------------------------------------------------------------------
+# Continuous 4D pair separation (exact for piecewise-linear trajectories)
+# --------------------------------------------------------------------------------------
+
+
+def _merged_times(a: Trajectory4D, b: Trajectory4D) -> NDArray[np.float64] | None:
+    """Merged sample times of ``a`` and ``b`` over their overlap (None if disjoint)."""
+    t0 = max(float(a.t_s[0]), float(b.t_s[0]))
+    t1 = min(float(a.t_s[-1]), float(b.t_s[-1]))
+    if t1 < t0:
+        return None
+    if t1 == t0:
+        return np.array([t0, t0])
+    tt = np.union1d(a.t_s, b.t_s)
+    tt = tt[(tt > t0) & (tt < t1)]
+    return np.concatenate(([t0], tt, [t1]))
+
+
+def _relative_states(
+    a: Trajectory4D, b: Trajectory4D, tt: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Relative (a - b) x, y, z at times ``tt`` as an (n, 3) array."""
+    out = np.empty((len(tt), 3))
+    for k in range(3):
+        out[:, k] = np.interp(tt, a.t_s, a.xyz[:, k]) - np.interp(tt, b.t_s, b.xyz[:, k])
+    return out
+
+
+def _scan_intervals(
+    rel: NDArray[np.float64], h: NDArray[np.float64], min_vert_ft: float
+) -> tuple[bool, float, float, float]:
+    """Exact conflict scan over the intervals between consecutive rows of ``rel``.
+
+    Relative position and altitude are linear on each interval, so the sub-interval where
+    ``|dz| < min_vert_ft`` is found in closed form and the horizontal distance minimized
+    analytically on it. ``h`` is the horizontal minimum applying on each interval.
+    Returns ``(ok, dh, dv, h_at)`` (see :func:`check_pair_separation`).
+    """
+    r0, r1 = rel[:-1, :2], rel[1:, :2]
+    dz0, dz1 = rel[:-1, 2], rel[1:, 2]
+    dr = r1 - r0
+    dzd = dz1 - dz0
+    big = math.inf
+
+    # sub-interval [vlo, vhi] with |dz| < min_vert_ft
+    const_z = np.abs(dzd) < 1e-9
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ua = (-min_vert_ft - dz0) / dzd
+        ub = (min_vert_ft - dz0) / dzd
+    vlo = np.where(const_z, np.where(np.abs(dz0) < min_vert_ft, 0.0, 1.0), np.minimum(ua, ub))
+    vhi = np.where(const_z, np.where(np.abs(dz0) < min_vert_ft, 1.0, 0.0), np.maximum(ua, ub))
+    vlo = np.maximum(vlo, 0.0)
+    vhi = np.minimum(vhi, 1.0)
+    vvalid = vlo < vhi
+
+    a_q = np.einsum("ij,ij->i", dr, dr)
+    b_h = np.einsum("ij,ij->i", r0, dr)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        u_star = np.where(a_q > 1e-18, -b_h / a_q, vlo)
+    u = np.clip(u_star, vlo, vhi)
+    rv = r0 + u[:, None] * dr
+    dh = np.hypot(rv[:, 0], rv[:, 1])
+    dz_at = np.abs(dz0 + u * dzd)
+    dh_v = np.where(vvalid, dh, big)
+
+    conflict = vvalid & (dh < h)
+    if np.any(conflict):
+        idx = int(np.argmin(np.where(conflict, dh_v, big)))
+        return False, float(dh_v[idx]), float(dz_at[idx]), float(h[idx])
+
+    # pass: smallest dh while vertically violated; smallest |dz| while horizontally violated
+    i_min = int(np.argmin(dh_v))
+    dh_pass = float(dh_v[i_min])
+    h_at = float(h[i_min]) if math.isfinite(dh_pass) else float(np.max(h))
+    c_q = np.einsum("ij,ij->i", r0, r0) - h * h
+    b_q = 2.0 * b_h
+    disc = b_q * b_q - 4.0 * a_q * c_q
+    sq = np.sqrt(np.maximum(disc, 0.0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        hlo = (-b_q - sq) / (2.0 * a_q)
+        hhi = (-b_q + sq) / (2.0 * a_q)
+    flat_h = a_q <= 1e-18
+    hlo = np.maximum(np.where(flat_h, 0.0, hlo), 0.0)
+    hhi = np.minimum(np.where(flat_h, 1.0, hhi), 1.0)
+    hvalid = np.where(flat_h, c_q < 0.0, (disc > 0.0) & (hlo < hhi))
+    d_lo = dz0 + hlo * dzd
+    d_hi = dz0 + hhi * dzd
+    mn = np.where(d_lo * d_hi <= 0.0, 0.0, np.minimum(np.abs(d_lo), np.abs(d_hi)))
+    mn = np.where(hvalid, mn, big)
+    return True, dh_pass, float(np.min(mn)), h_at
 
 
 def check_pair_separation(
@@ -279,29 +451,95 @@ def check_pair_separation(
 ) -> tuple[bool, float, float]:
     """Check 4D pairwise separation between trajectories ``a`` and ``b``.
 
-    Returns ``(ok, worst_horiz_nm_when_vert_violated, min_vert_ft_when_horiz_violated)``.
+    Exact for piecewise-linear trajectories (``dt_s`` is accepted for compatibility and
+    ignored). A conflict is a time at which both ``dh < min_horiz_nm`` and
+    ``|dz| < min_vert_ft``. A single-instant overlap is checked as an instant.
+
+    Returns ``(ok, dh, dv)``. On a conflict, ``dh`` is the smallest horizontal distance found
+    while vertically violated and ``dv`` the vertical separation at that instant. On a pass,
+    ``dh`` is the smallest horizontal distance while vertically violated (inf if never) and
+    ``dv`` the smallest vertical separation while horizontally violated (inf if never).
+    Trajectories with no time overlap pass with ``(True, inf, inf)``.
     """
-    t0 = max(float(a.t_s[0]), float(b.t_s[0]))
-    t1 = min(float(a.t_s[-1]), float(b.t_s[-1]))
-    if t1 <= t0:
+    tt = _merged_times(a, b)
+    if tt is None:
         return True, math.inf, math.inf
-    n_steps = max(2, int(math.ceil((t1 - t0) / dt_s)) + 1)
-    grid_t = np.linspace(t0, t1, n_steps)
+    rel = _relative_states(a, b, tt)
+    h = np.full(len(tt) - 1, float(min_horiz_nm))
+    ok, dh, dv, _ = _scan_intervals(rel, h, float(min_vert_ft))
+    return ok, dh, dv
 
-    xa = np.interp(grid_t, a.t_s, a.xyz[:, 0])
-    ya = np.interp(grid_t, a.t_s, a.xyz[:, 1])
-    za = np.interp(grid_t, a.t_s, a.xyz[:, 2])
-    xb = np.interp(grid_t, b.t_s, b.xyz[:, 0])
-    yb = np.interp(grid_t, b.t_s, b.xyz[:, 1])
-    zb = np.interp(grid_t, b.t_s, b.xyz[:, 2])
 
-    dh = np.hypot(xa - xb, ya - yb)
-    dv = np.abs(za - zb)
-    conflict = (dh < min_horiz_nm) & (dv < min_vert_ft)
-    if np.any(conflict):
-        idx = int(np.argmin(dh + np.where(conflict, 0.0, 1e9)))
-        return False, float(dh[idx]), float(dv[idx])
-    return True, float(np.min(dh)), float(np.min(dv))
+def _remaining_path_nm(traj: Trajectory4D, tt: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Horizontal arc length from each time in ``tt`` to the last sample of ``traj``."""
+    seg = np.hypot(np.diff(traj.xyz[:, 0]), np.diff(traj.xyz[:, 1]))
+    cum = np.concatenate(([0.0], np.cumsum(seg)))
+    return cum[-1] - np.interp(tt, traj.t_s, cum)
+
+
+def pair_min_horiz_sep_nm(
+    a: Trajectory4D,
+    a_wake: WakeClass,
+    b: Trajectory4D,
+    b_wake: WakeClass,
+    env: TmaEnvironment,
+    tt: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Horizontal minimum on each interval of ``tt`` from the wake of the aircraft ahead.
+
+    "Ahead" means the smaller remaining horizontal path distance to the aircraft's own
+    trajectory end, evaluated at the interval midpoint (callers should include the leader
+    crossover times in ``tt``). Ties use the larger of the two minima.
+    """
+    h_ab = env.horiz_sep(a_wake, b_wake)  # a ahead of b
+    h_ba = env.horiz_sep(b_wake, a_wake)  # b ahead of a
+    mid = 0.5 * (tt[:-1] + tt[1:])
+    ra = _remaining_path_nm(a, mid)
+    rb = _remaining_path_nm(b, mid)
+    return np.where(ra < rb - 1e-9, h_ab, np.where(rb < ra - 1e-9, h_ba, max(h_ab, h_ba)))
+
+
+def check_pair_separation_wake(
+    a: Trajectory4D,
+    a_wake: WakeClass,
+    b: Trajectory4D,
+    b_wake: WakeClass,
+    env: TmaEnvironment,
+) -> tuple[bool, float, float, float]:
+    """Continuous 4D separation with the horizontal minimum set by who is physically ahead.
+
+    Like :func:`check_pair_separation` but the minimum is
+    ``env.horiz_sep(wake_ahead, wake_behind)`` and may change over time (overtaking).
+    Returns ``(ok, dh, dv, h_req)`` where ``h_req`` is the minimum in force at the reported
+    instant (on a pass with no vertical violation, the larger of the two minima).
+    """
+    h_ab = env.horiz_sep(a_wake, b_wake)
+    h_ba = env.horiz_sep(b_wake, a_wake)
+    tt = _merged_times(a, b)
+    if tt is None:
+        return True, math.inf, math.inf, max(h_ab, h_ba)
+    if h_ab != h_ba and len(tt) > 2:
+        # add the times at which the leader changes so each interval has one leader
+        diff = _remaining_path_nm(a, tt) - _remaining_path_nm(b, tt)
+        d0, d1 = diff[:-1], diff[1:]
+        cross = (d0 * d1) < 0.0
+        if np.any(cross):
+            t_c = tt[:-1][cross] + (tt[1:][cross] - tt[:-1][cross]) * d0[cross] / (
+                d0[cross] - d1[cross]
+            )
+            tt = np.union1d(tt, t_c)
+    rel = _relative_states(a, b, tt)
+    h = pair_min_horiz_sep_nm(a, a_wake, b, b_wake, env, tt)
+    return _scan_intervals(rel, h, float(env.vertical_sep_ft))
+
+
+def _faf_order_spacing(
+    a: Trajectory4D, a_wake: WakeClass, b: Trajectory4D, b_wake: WakeClass, env: TmaEnvironment
+) -> tuple[float, float]:
+    """``(dt_faf_s, min_t_s)`` for the pair, leader chosen by FAF time."""
+    if a.faf_time_s <= b.faf_time_s:
+        return b.faf_time_s - a.faf_time_s, env.time_sep(a_wake, b_wake)
+    return a.faf_time_s - b.faf_time_s, env.time_sep(b_wake, a_wake)
 
 
 def check_trajectory_against_scheduled(
@@ -325,26 +563,19 @@ def check_trajectory_against_scheduled(
         return False, reasons
 
     for other, other_wake in scheduled:
-        # Determine leader/follower by FAF arrival time
-        if other.faf_time_s <= candidate.faf_time_s:
-            min_h = env.horiz_sep(other_wake, candidate_wake)
-            min_t = env.time_sep(other_wake, candidate_wake)
-            dt_faf = candidate.faf_time_s - other.faf_time_s
-        else:
-            min_h = env.horiz_sep(candidate_wake, other_wake)
-            min_t = env.time_sep(candidate_wake, other_wake)
-            dt_faf = other.faf_time_s - candidate.faf_time_s
-        if dt_faf < min_t - 1.0:
-            reasons.append(
-                f"FAF time sep {dt_faf:.1f}s < {min_t:.1f}s with {other.flight_id}"
-            )
+        # FAF time spacing follows FAF order
+        dt_faf, min_t = _faf_order_spacing(other, other_wake, candidate, candidate_wake, env)
+        if dt_faf < min_t - FAF_SPACING_TOL_S:
+            reasons.append(f"FAF time sep {dt_faf:.1f}s < {min_t:.1f}s with {other.flight_id}")
             return False, reasons
-        ok, dh, dv = check_pair_separation(
-            candidate, other, min_horiz_nm=min_h, min_vert_ft=env.vertical_sep_ft
+        # horizontal minimum follows who is physically ahead at each time
+        ok, dh, dv, h_req = check_pair_separation_wake(
+            other, other_wake, candidate, candidate_wake, env
         )
         if not ok:
             reasons.append(
-                f"4D sep conflict with {other.flight_id} (dh={dh:.2f}NM < {min_h:.1f}NM, dv={dv:.0f}ft)"
+                f"4D sep conflict with {other.flight_id} "
+                f"(dh={dh:.2f}NM < {h_req:.1f}NM, dv={dv:.0f}ft)"
             )
             return False, reasons
     return True, []
@@ -363,6 +594,7 @@ def check_wave_feasibility(
     gate_failures: list[str] = []
     keepout_violations: list[str] = []
     sep_conflicts: list[tuple[str, str, float, float]] = []
+    spacing_viol: list[tuple[str, str, float, float]] = []
     reasons: list[str] = []
     n_off_chart = 0
 
@@ -394,23 +626,13 @@ def check_wave_feasibility(
         for j in range(i + 1, len(present)):
             fj = present[j]
             tj = trajectories[fj.flight_id]
-            if ti.faf_time_s <= tj.faf_time_s:
-                min_h = env.horiz_sep(fi.wake, fj.wake)
-                min_t = env.time_sep(fi.wake, fj.wake)
-                dt_faf = tj.faf_time_s - ti.faf_time_s
-            else:
-                min_h = env.horiz_sep(fj.wake, fi.wake)
-                min_t = env.time_sep(fj.wake, fi.wake)
-                dt_faf = ti.faf_time_s - tj.faf_time_s
-            if dt_faf < min_t - 1.0:
-                sep_conflicts.append((fi.flight_id, fj.flight_id, 0.0, 0.0))
+            dt_faf, min_t = _faf_order_spacing(ti, fi.wake, tj, fj.wake, env)
+            if dt_faf < min_t - FAF_SPACING_TOL_S:
+                spacing_viol.append((fi.flight_id, fj.flight_id, dt_faf, min_t))
                 reasons.append(
                     f"{fi.flight_id}/{fj.flight_id}: FAF spacing {dt_faf:.1f}s < {min_t:.1f}s"
                 )
-                continue
-            ok, dh, dv = check_pair_separation(
-                ti, tj, min_horiz_nm=min_h, min_vert_ft=env.vertical_sep_ft
-            )
+            ok, dh, dv, _ = check_pair_separation_wake(ti, fi.wake, tj, fj.wake, env)
             if not ok:
                 sep_conflicts.append((fi.flight_id, fj.flight_id, dh, dv))
                 reasons.append(
@@ -423,6 +645,7 @@ def check_wave_feasibility(
         and not gate_failures
         and not keepout_violations
         and not sep_conflicts
+        and not spacing_viol
         and (not require_on_chart or n_off_chart == 0)
     )
     return FeasibilityReport(
@@ -434,6 +657,94 @@ def check_wave_feasibility(
         keepout_violations=tuple(keepout_violations),
         separation_conflicts=tuple(sep_conflicts),
         n_off_chart=n_off_chart,
+        faf_spacing_violations=tuple(spacing_viol),
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Co-altitude crossings and occupancy (segment-wise exclusion of the shared final)
+# --------------------------------------------------------------------------------------
+
+_CUT_TOL_NM = 1e-6
+_Run = tuple[NDArray[np.float64], NDArray[np.float64]]  # (polyline (k, 3), clipped ends (c, 2))
+
+
+def _outside_final_runs(xyz: NDArray[np.float64], exclude_final_nm: float) -> list[_Run]:
+    """Contiguous polyline runs of ``xyz`` outside the final box, clipped at its boundary.
+
+    The excluded box is ``x >= -exclude_final_nm`` and ``|y| <= 1.0``. Each segment is clipped
+    exactly (no vertex masking, so no phantom segment joins non-adjacent points). Returns
+    ``(run_xyz (k, 3), cut_xy (c, 2))`` with ``cut_xy`` the run ends lying on the box boundary.
+    """
+    if len(xyz) < 2:
+        return []
+    p, q = xyz[:-1], xyz[1:]
+    d = q - p
+    m = len(p)
+    smin = np.zeros(m)
+    smax = np.ones(m)
+    empty = np.zeros(m, dtype=bool)
+    for k, low, high in ((0, -exclude_final_nm, np.inf), (1, -1.0, 1.0)):
+        p0, dd = p[:, k], d[:, k]
+        moving = np.abs(dd) > 1e-12
+        with np.errstate(divide="ignore", invalid="ignore"):
+            s_a = (low - p0) / dd
+            s_b = (high - p0) / dd
+        smin = np.maximum(smin, np.where(moving, np.minimum(s_a, s_b), -np.inf))
+        smax = np.minimum(smax, np.where(moving, np.maximum(s_a, s_b), np.inf))
+        empty |= ~moving & ((p0 < low) | (p0 > high))
+    inside = ~empty & (smin <= smax)
+    eps = 1e-9
+    # outside pieces of each segment: [0, smin] and [smax, 1]; whole segment if never inside
+    a0 = np.zeros(m)
+    a1 = np.where(inside, smin, 1.0)
+    b0 = np.where(inside, smax, 1.0)
+    b1 = np.ones(m)
+    a_ok = (a1 - a0) > eps
+    b_ok = inside & ((b1 - b0) > eps)
+    seg = np.repeat(np.arange(m), 2)
+    s_lo = np.column_stack([a0, b0]).ravel()
+    s_hi = np.column_stack([a1, b1]).ravel()
+    keep = np.column_stack([a_ok, b_ok]).ravel()
+    seg, s_lo, s_hi = seg[keep], s_lo[keep], s_hi[keep]
+    if len(seg) == 0:
+        return []
+    start = p[seg] + s_lo[:, None] * d[seg]
+    end = p[seg] + s_hi[:, None] * d[seg]
+    joined = (seg[1:] == seg[:-1] + 1) & (s_hi[:-1] >= 1.0 - eps) & (s_lo[1:] <= eps)
+    brk = np.flatnonzero(~joined) + 1
+    lows = np.concatenate(([0], brk))
+    highs = np.concatenate((brk, [len(seg)]))
+    runs: list[_Run] = []
+    for lo_i, hi_i in zip(lows, highs, strict=True):
+        pts = np.vstack([start[lo_i:hi_i], end[hi_i - 1][None, :]])
+        # run ends lying on the box boundary (clip points or vertices exactly on it)
+        cut_pts = [
+            pt[:2]
+            for pt in (pts[0], pts[-1])
+            if pt[0] >= -exclude_final_nm - _CUT_TOL_NM and abs(pt[1]) <= 1.0 + _CUT_TOL_NM
+        ]
+        runs.append((pts, np.array(cut_pts).reshape(-1, 2)))
+    return runs
+
+
+def _prepare_crossing_runs(traj: Trajectory4D, exclude_final_nm: float) -> list[_Run]:
+    """Clipped runs downsampled to ~25 vertices each, always keeping a run's last vertex."""
+    out: list[_Run] = []
+    for pts, cut_pts in _outside_final_runs(traj.xyz, exclude_final_nm):
+        step = max(1, len(pts) // 25)
+        idx = np.arange(0, len(pts), step)
+        if idx[-1] != len(pts) - 1:
+            idx = np.append(idx, len(pts) - 1)
+        out.append((pts[idx], cut_pts))
+    return out
+
+
+def _runs_cross(runs_a: list[_Run], runs_b: list[_Run], z_tol_ft: float) -> bool:
+    return any(
+        _polylines_cross_coaltitude(pa, pb, z_tol_ft, cuts_a=ca, cuts_b=cb)
+        for pa, ca in runs_a
+        for pb, cb in runs_b
     )
 
 
@@ -445,42 +756,61 @@ def count_coaltitude_crossings(
     """Count geometric lateral crossings between trajectories with < vertical_thresh_ft sep.
 
     Excludes the shared final approach axis (``x >= -exclude_final_nm`` and ``|y| <= 1.0``)
-    so merging onto final is not penalized as a crossing.
+    by clipping segments at the box boundary (never joining non-adjacent vertices), and does
+    not count two paths merely meeting at the clipped final-box entry as a crossing.
     """
     n = len(trajectories)
     if n < 2:
         return 0
-    # Downsample polylines to ~1.5 NM segments for fast crossing detection
-    polys: list[NDArray[np.float64]] = []
-    for tr in trajectories:
-        xyz = tr.xyz
-        # Filter upstream of stabilized final
-        mask = (xyz[:, 0] < -exclude_final_nm) | (np.abs(xyz[:, 1]) > 1.0)
-        pts = xyz[mask]
-        if len(pts) >= 2:
-            step = max(1, len(pts) // 25)
-            polys.append(pts[::step])
-        else:
-            polys.append(np.empty((0, 3)))
-
+    runs = [_prepare_crossing_runs(tr, exclude_final_nm) for tr in trajectories]
     crossings = 0
     for i in range(n):
-        pi = polys[i]
-        if len(pi) < 2:
+        if not runs[i]:
             continue
         for j in range(i + 1, n):
-            pj = polys[j]
-            if len(pj) < 2:
-                continue
-            if _polylines_cross_coaltitude(pi, pj, vertical_thresh_ft):
+            if runs[j] and _runs_cross(runs[i], runs[j], vertical_thresh_ft):
                 crossings += 1
     return crossings
 
 
+def count_crossings_against(
+    traj: Trajectory4D,
+    others: Sequence[Trajectory4D],
+    *,
+    vertical_thresh_ft: float = DEFAULT_VERTICAL_SEP_FT,
+    exclude_final_nm: float = 4.5,
+) -> int:
+    """Number of ``others`` that ``traj`` crosses co-altitude (same pair test as the full count).
+
+    Summing this over sequential placements (each trajectory against those placed before it)
+    equals :func:`count_coaltitude_crossings` of the whole wave.
+    """
+    mine = _prepare_crossing_runs(traj, exclude_final_nm)
+    if not mine:
+        return 0
+    count = 0
+    for other in others:
+        runs = _prepare_crossing_runs(other, exclude_final_nm)
+        if runs and _runs_cross(mine, runs, vertical_thresh_ft):
+            count += 1
+    return count
+
+
 def _polylines_cross_coaltitude(
-    a: NDArray[np.float64], b: NDArray[np.float64], z_tol_ft: float
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    z_tol_ft: float,
+    *,
+    cuts_a: NDArray[np.float64] | None = None,
+    cuts_b: NDArray[np.float64] | None = None,
 ) -> bool:
-    """True if any segment pair of ``a`` and ``b`` properly intersects laterally within ``z_tol_ft``."""
+    """True if any segment pair of ``a`` and ``b`` intersects laterally within ``z_tol_ft``.
+
+    Intersections lying on a clipped end vertex of both polylines (``cuts_a`` / ``cuts_b``)
+    are a shared endpoint touch at the final-box entry and are ignored.
+    """
+    if len(a) < 2 or len(b) < 2:
+        return False
     # Bounding box pre-check
     if (
         a[:, 0].max() < b[:, 0].min()
@@ -489,26 +819,33 @@ def _polylines_cross_coaltitude(
         or b[:, 1].max() < a[:, 1].min()
     ):
         return False
-    for ia in range(len(a) - 1):
-        ax1, ay1, az1 = a[ia]
-        ax2, ay2, az2 = a[ia + 1]
-        dax, day = ax2 - ax1, ay2 - ay1
-        for ib in range(len(b) - 1):
-            bx1, by1, bz1 = b[ib]
-            bx2, by2, bz2 = b[ib + 1]
-            dbx, dby = bx2 - bx1, by2 - by1
-            denom = dax * dby - day * dbx
-            if abs(denom) < 1e-9:
-                continue
-            rx, ry = bx1 - ax1, by1 - ay1
-            t = (rx * dby - ry * dbx) / denom
-            u = (rx * day - ry * dax) / denom
-            if -1e-9 <= t <= 1.0 + 1e-9 and -1e-9 <= u <= 1.0 + 1e-9:
-                za = az1 + t * (az2 - az1)
-                zb = bz1 + u * (bz2 - bz1)
-                if abs(za - zb) < z_tol_ft:
-                    return True
-    return False
+    a1, a2 = a[:-1, None, :], a[1:, None, :]  # (na, 1, 3)
+    b1, b2 = b[None, :-1, :], b[None, 1:, :]  # (1, nb, 3)
+    dax, day = a2[..., 0] - a1[..., 0], a2[..., 1] - a1[..., 1]
+    dbx, dby = b2[..., 0] - b1[..., 0], b2[..., 1] - b1[..., 1]
+    denom = dax * dby - day * dbx
+    rx, ry = b1[..., 0] - a1[..., 0], b1[..., 1] - a1[..., 1]
+    ok_d = np.abs(denom) >= 1e-9
+    safe = np.where(ok_d, denom, 1.0)
+    t = (rx * dby - ry * dbx) / safe
+    u = (rx * day - ry * dax) / safe
+    hit = ok_d & (t >= -1e-9) & (t <= 1.0 + 1e-9) & (u >= -1e-9) & (u <= 1.0 + 1e-9)
+    za = a1[..., 2] + t * (a2[..., 2] - a1[..., 2])
+    zb = b1[..., 2] + u * (b2[..., 2] - b1[..., 2])
+    hit &= np.abs(za - zb) < z_tol_ft
+    if not np.any(hit):
+        return False
+    if cuts_a is not None and cuts_b is not None and len(cuts_a) and len(cuts_b):
+        ia, ib = np.nonzero(hit)
+        px = a[ia, 0] + t[ia, ib] * dax[ia, 0]
+        py = a[ia, 1] + t[ia, ib] * day[ia, 0]
+
+        def near(cuts: NDArray[np.float64]) -> NDArray[np.bool_]:
+            dist = np.hypot(px[:, None] - cuts[None, :, 0], py[:, None] - cuts[None, :, 1])
+            return np.any(dist < _CUT_TOL_NM, axis=1)
+
+        return bool(np.any(~(near(cuts_a) & near(cuts_b))))
+    return True
 
 
 def flight_ops_cost(
@@ -541,7 +878,9 @@ def wave_ops_cost(
         total += w.w_fuel * tr.fuel_kg + w.w_delay * delay_s + w.w_tok * tr.n_tokens
     if w.w_cross > 0.0:
         total += w.w_cross * count_coaltitude_crossings(
-            trajs, vertical_thresh_ft=env.vertical_sep_ft
+            trajs,
+            vertical_thresh_ft=env.vertical_sep_ft,
+            exclude_final_nm=env.faf_gate.min_stabilized_nm + 0.5,
         )
     return float(total)
 
@@ -554,16 +893,18 @@ def wave_occupancy(
 ) -> NDArray[np.float64]:
     """Sum of per-aircraft arc-length occupancy ``drho_b`` over a wave.
 
-    If ``exclude_final_nm`` is provided, omits points on the mandatory stabilized
-    final segment (``x >= -exclude_final_nm`` and ``|y| <= 1.0``) for upstream
-    corridor reuse diagnostics (plan §6 M1).
+    If ``exclude_final_nm`` is provided, omits the mandatory stabilized final segment
+    (``x >= -exclude_final_nm`` and ``|y| <= 1.0``) for upstream corridor reuse diagnostics
+    (plan §6 M1). Segments are clipped at the box boundary; no segment is invented between
+    non-adjacent vertices.
     """
     out = grid.zeros()
     for tr in trajectories.values():
-        xyz = tr.xyz
-        if exclude_final_nm is not None:
-            mask = (xyz[:, 0] < -exclude_final_nm) | (np.abs(xyz[:, 1]) > 1.0)
-            xyz = xyz[mask]
-        if len(xyz) >= 2:
-            out += grid.occupancy(xyz)
+        if exclude_final_nm is None:
+            if len(tr.xyz) >= 2:
+                out += grid.occupancy(tr.xyz)
+            continue
+        for pts, _ in _outside_final_runs(tr.xyz, exclude_final_nm):
+            if len(pts) >= 2:
+                out += grid.occupancy(pts)
     return out
