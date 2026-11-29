@@ -1,0 +1,15 @@
+{
+  "output_dir": "D:\\project-mountaincarve\\output\\2026-11-29_1137_kdfw_18r_m0_m1",
+  "n_waves": 6,
+  "paired_waves": [
+    "nominal_00_KDFW_18R_w034_burst",
+    "nominal_02_KDFW_18R_w027_nominal"
+  ],
+  "p1_monotone": true,
+  "p1_shift_monotone": true,
+  "extracted_branches": [
+    "NW_B0",
+    "NW_B2",
+    "SW_B0"
+  ]
+}
