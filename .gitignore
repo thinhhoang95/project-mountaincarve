@@ -15,3 +15,7 @@ dist/
 output/**/*.npz
 output/**/*.npy
 output/**/*.parquet
+
+# Downloaded data (ADS-B store etc.); layout in docs/src/adsb/README.md
+data/
+*.parquet.tmp

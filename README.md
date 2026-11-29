@@ -51,6 +51,52 @@ uv run python scripts/link_strangetide.py            # --preset <dir> or --dir <
 `STRANGETIDE_SOURCE_DIR` / `STRANGETIDE_PYTHON_DIR` override the defaults
 (`../project-strangetide`, `build/gcc-release/python`).
 
+## ADS-B data (OpenSky)
+
+`mountaincarve-adsb` downloads historical ADS-B state vectors around an airport (default
+KDFW) from the OpenSky Network's Trino database. It then derives the **arrival demand**: one
+row per landing with entry point, entry time, runway and landing time. It uses the Python
+`trino` client, so no Java CLI is needed.
+
+Credentials come only from the environment. You need an OpenSky account with Trino access.
+Set them for the current shell (or persist them with `setx`):
+
+```powershell
+$env:OPENSKY_USERNAME = "<user>"
+$env:OPENSKY_PASSWORD = "<password>"
+```
+
+```powershell
+uv run mountaincarve-adsb download --start 2026-04-01                     # one KDFW local day
+uv run mountaincarve-adsb download --start 2026-04-01 --end 2026-04-08    # a week (end exclusive)
+uv run mountaincarve-adsb download --start 2026-04-01 --dry-run           # plan + SQL, no network
+uv run mountaincarve-adsb demand   --start 2026-04-01 --entry-radius-nm 40   # recompute offline
+uv run mountaincarve-adsb status   --start 2026-04-01
+```
+
+Naive times are airport-local (`--tz` overrides). Re-running is incremental: hours already
+on disk with the same query parameters are skipped. Useful options: `--radius-nm` (download
+box, default 80), `--sample-s` (default 5 s per aircraft), `--entry-radius-nm` (default 50),
+`--force`, `--data-dir`.
+
+Data lives under `data/` (gitignored; `$MOUNTAINCARVE_DATA_DIR` overrides). Every partition is UTC:
+
+```
+data/adsb/KDFW/
+  states/2026-04-01/2026-04-01T05.parquet   raw state vectors, one file per UTC hour
+  demand/2026-04-01.parquet                 one row per arrival landing that UTC day
+```
+
+```python
+from pathlib import Path
+from mountaincarve.adsb.demand import load_demand
+from mountaincarve.adsb.store import AdsbStore
+demand = load_demand(AdsbStore(Path("data"), "KDFW"), t0_utc, t1_utc)
+```
+
+Column definitions, provenance metadata and the detection rules are in
+[docs/src/adsb/README.md](docs/src/adsb/README.md).
+
 ## Test
 
 ```powershell
@@ -58,13 +104,20 @@ uv run pytest
 uv run ruff check
 ```
 
-Tests marked `strangetide` are skipped when the extension is not linked.
+Tests marked `strangetide` are skipped when the extension is not linked. The ADS-B suite
+(`adsb` marker, offline, no credentials needed) is optional and deselected by default:
+
+```powershell
+uv run pytest -m adsb        # only the ADS-B suite
+uv run pytest -m '""'        # everything
+```
 
 ## Layout
 
 - `src/mountaincarve/`: `grid` (3D FAF-frame cells, arc-length occupancy), `penalty`
   (concave penalty, MM weights, acceptance), `inner/` (sequencer), `outer/` (Phase 1),
-  `chart/` (Phase 2), `_strangetide` (import bridge)
+  `chart/` (Phase 2), `adsb/` (OpenSky download + arrival demand), `_strangetide` (import bridge)
+- `data/`: downloaded data, gitignored (layout in [docs/src/adsb/README.md](docs/src/adsb/README.md))
 - `scripts/`: `link_strangetide.py`
 - `tests/`: pytest suite
 - `docs/`: plans and the feature map

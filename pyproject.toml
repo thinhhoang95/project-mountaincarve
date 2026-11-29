@@ -9,7 +9,15 @@ dependencies = [
     "numpy>=2.5",
     "scipy>=1.16",
     "matplotlib>=3.10",
+    # ADS-B download (OpenSky Trino) and demand extraction
+    "pandas>=2.3",
+    "pyarrow>=21",
+    "requests>=2.32",
+    "trino>=0.335",
 ]
+
+[project.scripts]
+mountaincarve-adsb = "mountaincarve.adsb.cli:main"
 
 [project.optional-dependencies]
 # Phase 2 geometry polish (CMA-ES over the few extracted fix coordinates, plan §4.2.3).
@@ -30,9 +38,12 @@ default-groups = ["dev"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+# The `adsb` suite is optional: deselected by default, run it with `uv run pytest -m adsb`
+# (a later -m on the command line overrides this one; `-m ""` runs everything).
+addopts = "-ra -m 'not adsb'"
 markers = [
     "strangetide: needs the strangetide extension (skipped when it is not linked)",
+    "adsb: optional ADS-B download/demand suite (run with -m adsb)",
 ]
 
 [tool.ruff]
