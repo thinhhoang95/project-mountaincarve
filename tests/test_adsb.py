@@ -220,3 +220,85 @@ def test_compute_demand_day_uses_lookback_and_filters_to_day(tmp_path):
     stored = pq.read_table(store.demand_path(day)).to_pandas()
     assert stored["flight_id"].tolist() == arrivals["flight_id"].tolist()
     assert compute_demand_day(store, KDFW, dt.date(2026, 4, 5), DemandParams()) is None
+
+
+# ------------------------------------------------------------------ credentials discovery
+
+
+@pytest.fixture
+def isolated_creds(tmp_path, monkeypatch):
+    """No env credentials, cwd = tmp_path, and no repo-root opensky.conf."""
+    from mountaincarve.adsb import opensky
+
+    for var in ("OPENSKY_USERNAME", "OPENSKY_PASSWORD", "OPENSKY_CONF"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(opensky, "_REPO_ROOT", tmp_path / "no-repo")
+    return tmp_path
+
+
+def _write_conf(path, user="alice", password="s3cr%t"):
+    path.write_text(f"[opensky]\nusername = {user}\npassword = {password}\n", encoding="utf-8")
+    return path
+
+
+def test_credentials_env_wins_over_conf(isolated_creds, monkeypatch):
+    from mountaincarve.adsb.opensky import Credentials
+
+    _write_conf(isolated_creds / "opensky.conf")
+    monkeypatch.setenv("OPENSKY_USERNAME", "bob")
+    monkeypatch.setenv("OPENSKY_PASSWORD", "pw")
+    creds = Credentials.discover()
+    assert (creds.username, creds.source) == ("bob", "environment")
+    assert "pw" not in repr(creds)
+
+
+def test_credentials_from_cwd_then_repo_root(isolated_creds, monkeypatch):
+    from mountaincarve.adsb import opensky
+
+    repo = isolated_creds / "repo"
+    repo.mkdir()
+    (repo / "pyproject.toml").write_text("")
+    _write_conf(repo / "opensky.conf", user="rooted")
+    monkeypatch.setattr(opensky, "_REPO_ROOT", repo)
+    assert opensky.Credentials.discover().username == "rooted"
+
+    _write_conf(isolated_creds / "opensky.conf")  # cwd takes precedence
+    creds = opensky.Credentials.discover()
+    assert creds.username == "alice" and creds.password == "s3cr%t"  # no % interpolation
+
+
+def test_credentials_explicit_conf_and_errors(isolated_creds, monkeypatch):
+    from mountaincarve.adsb.opensky import Credentials, OpenSkyAuthError
+
+    with pytest.raises(OpenSkyAuthError, match="No OpenSky credentials"):
+        Credentials.discover()
+    monkeypatch.setenv("OPENSKY_CONF", str(isolated_creds / "missing.conf"))
+    with pytest.raises(OpenSkyAuthError, match="missing file"):
+        Credentials.discover()
+    conf = isolated_creds / "other.conf"
+    conf.write_text("[opensky]\nusername = x\n", encoding="utf-8")
+    monkeypatch.setenv("OPENSKY_CONF", str(conf))
+    with pytest.raises(OpenSkyAuthError, match="needs"):
+        Credentials.discover()
+    _write_conf(conf, user="explicit")
+    assert Credentials.discover().username == "explicit"
+    _write_conf(conf, user='"quoted"', password="'p w'")
+    creds = Credentials.discover()
+    assert (creds.username, creds.password) == ("quoted", "p w")
+
+
+def test_auth_error_aborts_download(tmp_path):
+    from mountaincarve.adsb.opensky import OpenSkyAuthError
+
+    class BadAuth:
+        calls = 0
+
+        def run(self, sql):
+            BadAuth.calls += 1
+            raise OpenSkyAuthError("rejected")
+
+    with pytest.raises(OpenSkyAuthError):
+        download_states(BadAuth(), AdsbStore(tmp_path, "KDFW"), [T0, T0 + 3600],
+                        StatesRequest.around(KDFW, 80.0))
+    assert BadAuth.calls == 1

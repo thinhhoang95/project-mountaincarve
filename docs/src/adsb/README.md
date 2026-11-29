@@ -7,7 +7,7 @@ CLI: `uv run mountaincarve-adsb download|demand|status` (also `python -m mountai
 | :--- | :--- | :--- |
 | `airports.py` | **done** | `Airport`, `RunwayEnd` (threshold + true course), `KDFW` (7 runways / 14 ends), `get_airport` |
 | `timewindow.py` | **done** | CLI time parsing (naive = airport-local), half-open UTC window, UTC hour/day enumeration (DST-safe) |
-| `opensky.py` | **done** | `Credentials.from_env` (`OPENSKY_USERNAME` / `OPENSKY_PASSWORD`), `TokenProvider` (Keycloak JWT, refresh before expiry), `OpenSkyTrino` (Python `trino` client, retry + backoff), `QueryRunner` protocol |
+| `opensky.py` | **done** | `Credentials.discover` (env `OPENSKY_USERNAME`/`OPENSKY_PASSWORD`, then `$OPENSKY_CONF`, then `opensky.conf` in cwd, then repo root; INI `[opensky]` section; password never in `repr`), `TokenProvider` (Keycloak JWT, refresh before expiry), `OpenSkyTrino` (Python `trino` client, retry + backoff), `QueryRunner` protocol |
 | `states.py` | **done** | `StatesRequest` (box around airport, `sample_s`, `max_pos_age_s`), `build_states_query` (one `state_vectors_data4` hour partition, per-aircraft thinning by `row_number`), `download_states` (skip hours already on disk with identical request) |
 | `store.py` | **done** | `AdsbStore` paths, atomic parquet writes with JSON provenance in schema metadata, `read_meta` |
 | `demand.py` | **done** | `DemandParams`, `extract_arrivals` (final-approach detection, go-arounds, landing time, entry crossing), `compute_demand_day`, `load_demand` |

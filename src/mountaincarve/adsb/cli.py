@@ -143,11 +143,15 @@ def cmd_download(args: argparse.Namespace) -> int:
     from mountaincarve.adsb.opensky import OpenSkyAuthError, OpenSkyTrino
 
     try:
-        runner = OpenSkyTrino.from_env()
+        runner = OpenSkyTrino.discover()
     except OpenSkyAuthError as exc:
         log.error("%s", exc)
         return 2
-    counts = download_states(runner, store, hours, req, force=args.force)
+    try:
+        counts = download_states(runner, store, hours, req, force=args.force)
+    except OpenSkyAuthError as exc:
+        log.error("%s", exc)
+        return 2
     log.info("states: %s", counts)
     if not args.no_demand:
         _run_demand(args, airport, t0, t1, store)

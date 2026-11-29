@@ -58,12 +58,18 @@ KDFW) from the OpenSky Network's Trino database. It then derives the **arrival d
 row per landing with entry point, entry time, runway and landing time. It uses the Python
 `trino` client, so no Java CLI is needed.
 
-Credentials come only from the environment. You need an OpenSky account with Trino access.
-Set them for the current shell (or persist them with `setx`):
+You need an OpenSky account with Trino access. Credentials are found automatically in this
+order:
+1. The `OPENSKY_USERNAME` / `OPENSKY_PASSWORD` environment variables.
+2. The file named by `$OPENSKY_CONF`.
+3. `opensky.conf` in the current directory, then in the repository root.
 
-```powershell
-$env:OPENSKY_USERNAME = "<user>"
-$env:OPENSKY_PASSWORD = "<password>"
+The usual setup is an `opensky.conf` in the repo root. It is gitignored, so never force-add it:
+
+```ini
+[opensky]
+username = <user>
+password = <password>
 ```
 
 ```powershell

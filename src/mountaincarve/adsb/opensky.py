@@ -1,9 +1,17 @@
 """OpenSky Network historical database access over Trino (pure Python, no Java CLI).
 
-Credentials come from the environment, never from source:
+Credentials are never in source. :meth:`Credentials.discover` takes the first of:
 
-- ``OPENSKY_USERNAME`` / ``OPENSKY_PASSWORD``: your OpenSky account (Trino access must
-  be enabled on it; see https://opensky-network.org/data/trino).
+1. ``OPENSKY_USERNAME`` / ``OPENSKY_PASSWORD`` environment variables (both set);
+2. the INI file named by ``$OPENSKY_CONF``;
+3. ``opensky.conf`` in the current directory, then in the repository root
+   (gitignored), with::
+
+       [opensky]
+       username = ...
+       password = ...
+
+The account needs Trino access (https://opensky-network.org/data/trino).
 
 A short-lived JWT is fetched from OpenSky's Keycloak with the password grant and
 refreshed shortly before it expires. Transient failures are retried with backoff.
@@ -11,11 +19,13 @@ refreshed shortly before it expires. Transient failures are retried with backoff
 
 from __future__ import annotations
 
+import configparser
 import logging
 import os
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 import requests
@@ -40,21 +50,72 @@ class OpenSkyAuthError(RuntimeError):
     pass
 
 
+CONF_NAME = "opensky.conf"
+CONF_ENV = "OPENSKY_CONF"
+# src/mountaincarve/adsb/opensky.py -> repository root (editable install)
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def conf_candidates() -> list[Path]:
+    """Config files tried, in order, after the environment variables."""
+    paths = []
+    if os.environ.get(CONF_ENV):
+        paths.append(Path(os.environ[CONF_ENV]).expanduser())
+    paths.append(Path.cwd() / CONF_NAME)
+    if (_REPO_ROOT / "pyproject.toml").exists():
+        paths.append(_REPO_ROOT / CONF_NAME)
+    return paths
+
+
+def _unquote(value: str) -> str:
+    """Strip whitespace and one pair of matching surrounding quotes (``"x"`` or ``'x'``)."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value
+
+
 @dataclass(frozen=True)
 class Credentials:
     username: str
     password: str
+    source: str = field(default="", compare=False)
+
+    def __repr__(self) -> str:  # never print the password
+        return f"Credentials(username={self.username!r}, source={self.source!r})"
 
     @classmethod
-    def from_env(cls) -> Credentials:
+    def from_env(cls) -> Credentials | None:
         user = os.environ.get("OPENSKY_USERNAME", "").strip()
         password = os.environ.get("OPENSKY_PASSWORD", "")
+        return cls(user, password, "environment") if user and password else None
+
+    @classmethod
+    def from_conf(cls, path: Path) -> Credentials:
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(path, encoding="utf-8")
+        user = _unquote(parser.get("opensky", "username", fallback=""))
+        password = _unquote(parser.get("opensky", "password", fallback=""))
         if not user or not password:
-            raise OpenSkyAuthError(
-                "Set OPENSKY_USERNAME and OPENSKY_PASSWORD in the environment "
-                "(see README: 'ADS-B data')."
-            )
-        return cls(user, password)
+            raise OpenSkyAuthError(f"{path} needs [opensky] username and password")
+        return cls(user, password, str(path))
+
+    @classmethod
+    def discover(cls) -> Credentials:
+        creds = cls.from_env()
+        if creds is not None:
+            return creds
+        candidates = conf_candidates()
+        if os.environ.get(CONF_ENV) and not candidates[0].is_file():
+            raise OpenSkyAuthError(f"${CONF_ENV} points to a missing file: {candidates[0]}")
+        for path in candidates:
+            if path.is_file():
+                return cls.from_conf(path)
+        tried = ", ".join(str(p) for p in candidates)
+        raise OpenSkyAuthError(
+            f"No OpenSky credentials: set OPENSKY_USERNAME/OPENSKY_PASSWORD or create "
+            f"{CONF_NAME} (tried {tried}); see README 'ADS-B data'."
+        )
 
 
 class TokenProvider:
@@ -84,7 +145,15 @@ class TokenProvider:
             timeout=30,
         )
         if resp.status_code in (400, 401):
-            raise OpenSkyAuthError(f"OpenSky rejected the credentials (HTTP {resp.status_code})")
+            try:  # Keycloak's reason, e.g. "invalid_grant: Invalid user credentials"
+                body = resp.json()
+                reason = f": {body.get('error')}: {body.get('error_description')}"
+            except ValueError:
+                reason = ""
+            raise OpenSkyAuthError(
+                f"OpenSky rejected the credentials for {self._creds.username!r} "
+                f"from {self._creds.source} (HTTP {resp.status_code}{reason})"
+            )
         resp.raise_for_status()
         body = resp.json()
         self._token = body["access_token"]
@@ -110,8 +179,9 @@ class OpenSkyTrino:
         self._timeout = request_timeout_s
 
     @classmethod
-    def from_env(cls, **kwargs: Any) -> OpenSkyTrino:
-        creds = Credentials.from_env()
+    def discover(cls, **kwargs: Any) -> OpenSkyTrino:
+        creds = Credentials.discover()
+        log.info("OpenSky user %s (credentials from %s)", creds.username, creds.source)
         return cls(TokenProvider(creds), creds.username, **kwargs)
 
     def run(self, sql: str) -> tuple[list[str], Sequence[Sequence[Any]]]:

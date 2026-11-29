@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass
 import pyarrow as pa
 
 from mountaincarve.adsb.airports import Airport
-from mountaincarve.adsb.opensky import QueryRunner
+from mountaincarve.adsb.opensky import OpenSkyAuthError, QueryRunner
 from mountaincarve.adsb.store import AdsbStore, read_meta, write_table
 from mountaincarve.adsb.timewindow import UTC, iso_hour
 
@@ -136,6 +136,8 @@ def download_states(
         t_start = time.monotonic()
         try:
             columns, rows = runner.run(build_states_query(hour, req))
+        except OpenSkyAuthError:
+            raise  # bad credentials fail every hour; stop instead of hammering the login
         except Exception as exc:
             log.error("%s failed: %s", tag, str(exc).splitlines()[0][:300])
             counts["failed"] += 1
