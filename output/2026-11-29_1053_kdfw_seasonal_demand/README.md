@@ -7,6 +7,7 @@ sampling, airborne, <= 30,000 ft; entry circle 50 NM).
 **Day selection:** the Wednesday nearest the 15th of each month. A fixed mid-week weekday
 isolates the seasonal effect from the weekly cycle. Mid-month avoids holiday peaks:
 Thanksgiving week, the Christmas/New Year rush, July 4 and the Monday federal holidays.
+**Exception, November:** 2025-11-19 replaces 2025-11-12 (see Notes).
 Each day is the local day 00:00-24:00 America/Chicago, downloaded from 22:00 the evening
 before so arrivals just after midnight have their entry observed.
 
@@ -20,7 +21,7 @@ the transit statistics.
 
 | Day | Hours | Arrivals | Entry not observed | Go-arounds | Peak/h (local) | Transit median / p90 (min) | Flow | Details |
 | :--- | :---: | ---: | ---: | ---: | :---: | :---: | :--- | :--- |
-| 2025-11-12 Wed | 26/26 | 837 | 1 | 0 | 88 (8:00) | 16.1 / 21.4 | south 810, diag-SE 26, diag-NW 1 | [2025-11-12.md](2025-11-12.md) |
+| 2025-11-19 Wed | 26/26 | 976 | 2 | 3 | 99 (8:00) | 16.9 / 23.0 | south 947, diag-SE 28, diag-NW 1 | [2025-11-19.md](2025-11-19.md) |
 | 2025-12-17 Wed | 26/26 | 986 | 5 | 13 | 93 (8:00) | 18.4 / 24.4 | south 985, diag-SE 1 | [2025-12-17.md](2025-12-17.md) |
 | 2026-01-14 Wed | 26/26 | 918 | 3 | 1 | 78 (15:00) | 19.2 / 24.2 | north 882, diag-NW 30, south 6 | [2026-01-14.md](2026-01-14.md) |
 | 2026-02-18 Wed | 26/26 | 922 | 4 | 2 | 83 (19:00) | 17.2 / 23.3 | south 487, north 400, diag-NW 23, diag-SE 12 | [2026-02-18.md](2026-02-18.md) |
@@ -36,11 +37,14 @@ the transit statistics.
 ## Notes
 
 - **Run:** 312 hourly queries (12 × 26 h), all succeeded on the first pass; the second pass
-  skipped them all. Total 41 min, sequential. States 151 MB, demand 3 MB on disk.
-- **2025-11-12 is likely not representative.** It has 837 arrivals against 918-1,116 on the other
-  days. The date falls inside the FAA's emergency flight reductions at 40 high-volume airports,
-  DFW included, during the autumn 2025 government shutdown. Verify this, and consider replacing
-  the day (for example with 2025-11-19, a week before Thanksgiving) for the November set.
+  skipped them all. Total 41 min, sequential. 2025-11-19 was fetched later the same way:
+  26 queries, under 2 min. States ~170 MB, demand ~3 MB on disk.
+- **November swap.** The original November day, 2025-11-12, had 837 arrivals against
+  918-1,116 on the other days. It fell inside the FAA's emergency flight reductions at 40
+  high-volume airports, DFW included, during the autumn 2025 government shutdown. It was
+  replaced by 2025-11-19, after the reductions ended and a week before Thanksgiving.
+  2025-11-12 is still on disk with its log (`logs/2025-11-12.log`), but is not part of
+  the set.
 - **Flow mix:** most days are south flow (17C/18R plus 17L, some 13R). 2026-01-14 is north flow
   (35C/36L). 2026-02-18 switched flow during the day (~half south, ~half north). This gives the
   bank both configurations.

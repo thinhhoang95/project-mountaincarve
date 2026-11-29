@@ -24,7 +24,7 @@ from mountaincarve.adsb.timewindow import utc_hours
 
 BATCH = Path(__file__).resolve().parent
 DAYS = [
-    "2025-11-12", "2025-12-17", "2026-01-14", "2026-02-18", "2026-03-18", "2026-04-15",
+    "2025-11-19", "2025-12-17", "2026-01-14", "2026-02-18", "2026-03-18", "2026-04-15",
     "2026-05-13", "2026-06-17", "2026-07-15", "2026-08-12", "2026-09-16", "2026-10-14",
 ]
 TZ = ZoneInfo(KDFW.timezone)
@@ -120,6 +120,7 @@ sampling, airborne, <= 30,000 ft; entry circle 50 NM).
 **Day selection:** the Wednesday nearest the 15th of each month. A fixed mid-week weekday
 isolates the seasonal effect from the weekly cycle. Mid-month avoids holiday peaks:
 Thanksgiving week, the Christmas/New Year rush, July 4 and the Monday federal holidays.
+**Exception, November:** 2025-11-19 replaces 2025-11-12 (see Notes).
 Each day is the local day 00:00-24:00 America/Chicago, downloaded from 22:00 the evening
 before so arrivals just after midnight have their entry observed.
 
@@ -140,11 +141,14 @@ README_NOTES = """
 ## Notes
 
 - **Run:** 312 hourly queries (12 × 26 h), all succeeded on the first pass; the second pass
-  skipped them all. Total 41 min, sequential. States 151 MB, demand 3 MB on disk.
-- **2025-11-12 is likely not representative.** It has 837 arrivals against 918-1,116 on the other
-  days. The date falls inside the FAA's emergency flight reductions at 40 high-volume airports,
-  DFW included, during the autumn 2025 government shutdown. Verify this, and consider replacing
-  the day (for example with 2025-11-19, a week before Thanksgiving) for the November set.
+  skipped them all. Total 41 min, sequential. 2025-11-19 was fetched later the same way:
+  26 queries, under 2 min. States ~170 MB, demand ~3 MB on disk.
+- **November swap.** The original November day, 2025-11-12, had 837 arrivals against
+  918-1,116 on the other days. It fell inside the FAA's emergency flight reductions at 40
+  high-volume airports, DFW included, during the autumn 2025 government shutdown. It was
+  replaced by 2025-11-19, after the reductions ended and a week before Thanksgiving.
+  2025-11-12 is still on disk with its log (`logs/2025-11-12.log`), but is not part of
+  the set.
 - **Flow mix:** most days are south flow (17C/18R plus 17L, some 13R). 2026-01-14 is north flow
   (35C/36L). 2026-02-18 switched flow during the day (~half south, ~half north). This gives the
   bank both configurations.

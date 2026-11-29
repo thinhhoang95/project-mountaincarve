@@ -1,0 +1,35 @@
+=== pass 1  2025-11-19  (2025-11-18T22:00 -> 2025-11-20 local)  2026-11-29T11:37:28
+11:37:29 INFO KDFW  2025-11-18T22:00:00-06:00 -> 2025-11-20T00:00:00-06:00 local (2025-11-19T04:00:00+00:00 -> 2025-11-20T06:00:00+00:00 UTC)  store: data\adsb\KDFW
+11:37:29 INFO OpenSky user thinhhoangdinh (credentials from D:\project-mountaincarve\opensky.conf)
+11:37:43 INFO [1/26] 2025-11-19T04Z 10805 rows (15s)
+11:37:53 INFO [2/26] 2025-11-19T05Z 6885 rows (10s)
+11:37:59 INFO [3/26] 2025-11-19T06Z 2903 rows (6s)
+11:38:08 INFO [4/26] 2025-11-19T07Z 1760 rows (9s)
+11:38:14 INFO [5/26] 2025-11-19T08Z 1349 rows (6s)
+11:38:19 INFO [6/26] 2025-11-19T09Z 1685 rows (5s)
+11:38:24 INFO [7/26] 2025-11-19T10Z 1801 rows (5s)
+11:38:29 INFO [8/26] 2025-11-19T11Z 4544 rows (5s)
+11:38:47 INFO [9/26] 2025-11-19T12Z 14501 rows (17s)
+11:39:12 INFO [10/26] 2025-11-19T13Z 27296 rows (25s)
+11:40:01 INFO [11/26] 2025-11-19T14Z 40904 rows (50s)
+11:40:47 INFO [12/26] 2025-11-19T15Z 32574 rows (46s)
+11:41:36 INFO [13/26] 2025-11-19T16Z 42977 rows (49s)
+11:42:21 INFO [14/26] 2025-11-19T17Z 42278 rows (45s)
+11:43:14 INFO [15/26] 2025-11-19T18Z 41057 rows (53s)
+11:43:55 INFO [16/26] 2025-11-19T19Z 43107 rows (42s)
+11:44:33 INFO [17/26] 2025-11-19T20Z 43496 rows (38s)
+11:45:02 INFO [18/26] 2025-11-19T21Z 45882 rows (28s)
+11:45:09 INFO [19/26] 2025-11-19T22Z 44693 rows (8s)
+11:45:23 INFO [20/26] 2025-11-19T23Z 47788 rows (13s)
+11:45:36 INFO [21/26] 2025-11-20T00Z 28890 rows (14s)
+11:45:49 INFO [22/26] 2025-11-20T01Z 34527 rows (13s)
+11:46:03 INFO [23/26] 2025-11-20T02Z 18079 rows (13s)
+11:46:08 INFO [24/26] 2025-11-20T03Z 17151 rows (6s)
+11:46:12 INFO [25/26] 2025-11-20T04Z 7354 rows (4s)
+11:46:18 INFO [26/26] 2025-11-20T05Z 4587 rows (5s)
+11:46:18 INFO states: {'downloaded': 26, 'skipped': 0, 'failed': 0, 'rows': 608873}
+11:46:20 INFO demand 2025-11-19: 791 arrivals (9 with entry not observed), 6 hours missing -> data\adsb\KDFW\demand\2025-11-19.parquet
+11:46:20 INFO   by runway: {'13R': 22, '17C': 297, '17L': 134, '17R': 2, '18R': 335, '31R': 1}
+11:46:21 INFO demand 2025-11-20: 216 arrivals (1 with entry not observed), 18 hours missing -> data\adsb\KDFW\demand\2025-11-20.parquet
+11:46:21 INFO   by runway: {'13R': 6, '17C': 99, '17L': 23, '17R': 1, '18R': 87}
+11:46:21 INFO demand total: 1007 arrivals
