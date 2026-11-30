@@ -18,15 +18,16 @@ Token semantics (see also ``inner/grammar.py``):
   reported in ``EditGeometry.token_start_s``.
 * The default entry heading depends only on the flight (direction of its
   nominal route's first leg), never on the candidate route being flown.
-* The JOIN node sits ``join_lead_nm`` upstream of ``-s_join`` so that
-  ``StabilizedJoin.s_join_nm`` is the stabilized length actually flown.
+* A tangent constant-radius turn ends on the requested stabilized final.
 """
 
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 from numpy.typing import NDArray
@@ -40,9 +41,10 @@ from mountaincarve.env import (
     TmaEnvironment,
     Trajectory4D,
     WindSpec,
+    check_trajectory_against_scheduled,
 )
 from mountaincarve.frame import FafFrame
-from mountaincarve.inner.grammar import Arc, EditChain, Speed, StabilizedJoin, Vector
+from mountaincarve.inner.grammar import Arc, Dogleg, EditChain, Speed, StabilizedJoin, Vector
 
 G_MPS2 = 9.80665
 MAX_BANK_DEG = 25.0
@@ -84,24 +86,6 @@ class EditGeometry:
     invalid_reason: str = ""
     # Effective start time (s on the nominal clock) of each chain token, in chain order.
     token_start_s: tuple[float, ...] = ()
-    # Distance the JOIN node is placed upstream of ``-s_join`` (turn anticipation + buffer).
-    join_lead_nm: float = 0.0
-
-
-JOIN_APPROACH_CAS_KT = 230.0
-JOIN_APPROACH_ALT_FT = 4_000.0
-JOIN_LEAD_BUFFER_NM = 0.25
-
-
-def join_lead_nm(intercept_deg: float) -> float:
-    """Extra distance upstream of ``-s_join`` at which the JOIN node is placed (NM).
-
-    The fly-by turn onto final starts ``R tan(theta/2)`` before the node and the
-    track needs a short settle after it; without this lead that turn eats into the
-    stabilized length counted from the FAF.
-    """
-    r = min_turn_radius_nm(JOIN_APPROACH_CAS_KT, alt_ft=JOIN_APPROACH_ALT_FT)
-    return r * math.tan(math.radians(intercept_deg) / 2.0) + JOIN_LEAD_BUFFER_NM
 
 
 def _sample_arc_xy(
@@ -113,212 +97,258 @@ def _sample_arc_xy(
     return np.column_stack([cx + r * np.cos(angles), cy + r * np.sin(angles)])
 
 
-def _dedup_close_nodes(nodes: list[WaypointNode], min_sep_nm: float = 0.6) -> list[WaypointNode]:
-    """Drop consecutive TF waypoints closer than ``min_sep_nm`` to keep route compiler happy."""
-    out: list[WaypointNode] = []
-    for nd in nodes:
-        if not out:
-            out.append(nd)
+def tangent_final(x: float, y: float, s_join: float, radius: float) -> list[WaypointNode]:
+    """Shortest forward straight + circular arc to final with free initial heading.
+
+    Both circle centers are normal to the inbound course at JOIN. Each external
+    tangent has one direction compatible with forward flight on its circle.
+    A point inside one circle can still use the other. The tangent crosses the
+    extended final with zero heading error for either allowed intercept limit.
+    """
+    paths = []
+    for side in (-1, 1):
+        cx, cy = -s_join, side * radius
+        dx, dy = x - cx, y - cy
+        dist = math.hypot(dx, dy)
+        if dist < radius - 1e-10:
             continue
-        prev = out[-1]
-        if nd.kind == "TF" and prev.kind != "RF" and math.hypot(nd.x_nm - prev.x_nm, nd.y_nm - prev.y_nm) < min_sep_nm:
-            # Always keep the final FAF node by replacing prev if needed
-            if nd.ident == "FAF" and len(out) > 1:
-                out[-1] = nd
+        a0 = math.atan2(dy, dx) + side * math.acos(min(1.0, radius / dist))
+        sweep = (side * (-side * math.pi / 2 - a0)) % math.tau
+        if math.tau - sweep < 1e-10:
+            sweep = 0.0
+        straight = math.sqrt(max(0.0, dist * dist - radius * radius))
+        paths.append((straight + radius * sweep, side, cy, a0, sweep, straight))
+    _, side, cy, a0, sweep, straight = min(paths)
+    nodes = []
+    if straight > 1e-7:
+        nodes.append(WaypointNode(-s_join + radius * math.cos(a0),
+                                  cy + radius * math.sin(a0), ident="TAN" if sweep else "JOIN"))
+    # Strangetide takes the short oriented RF arc between fixes.
+    count = math.ceil(sweep / math.radians(150))
+    for i in range(1, count + 1):
+        a = a0 + side * sweep * i / count
+        last = i == count
+        nodes.append(WaypointNode(-s_join if last else -s_join + radius * math.cos(a),
+                                  0.0 if last else cy + radius * math.sin(a),
+                                  "RF", -s_join, cy, radius, side > 0,
+                                  "JOIN" if last else f"RFJ{i}"))
+    nodes.append(WaypointNode(0.0, 0.0, ident="FAF"))
+    return nodes
+
+
+def leg_heading(prev: WaypointNode, end: WaypointNode, *, at_end: bool = False) -> float:
+    """Tangent to a leg in the FAF frame, including a pure RF first leg."""
+    if end.kind == "RF":
+        point = end if at_end else prev
+        a = math.atan2(point.y_nm - end.center_y_nm, point.x_nm - end.center_x_nm)
+        return a + (math.pi / 2 if end.turn_left else -math.pi / 2)
+    return math.atan2(end.y_nm - prev.y_nm, end.x_nm - prev.x_nm)
+
+
+def nodes_polyline(nodes: Sequence[WaypointNode]) -> NDArray[np.float64]:
+    parts = [np.array([[nodes[0].x_nm, nodes[0].y_nm]])]
+    for prev, end in zip(nodes, nodes[1:]):
+        if end.kind == "RF":
+            cx, cy = end.center_x_nm, end.center_y_nm
+            a0 = math.atan2(prev.y_nm - cy, prev.x_nm - cx)
+            a1 = math.atan2(end.y_nm - cy, end.x_nm - cx)
+            side = 1 if end.turn_left else -1
+            sweep = side * ((side * (a1 - a0)) % math.tau)
+            parts.append(_sample_arc_xy(cx, cy, end.radius_nm, a0, sweep)[1:])
+        else:
+            parts.append(np.array([[end.x_nm, end.y_nm]]))
+    return np.vstack(parts)
+
+
+@dataclass(frozen=True)
+class ApproachAxis:
+    x: float
+    y: float
+    heading: float
+    length: float
+
+    def waypoint(self, point: Dogleg, ident: str = "") -> WaypointNode:
+        c, s = math.cos(self.heading), math.sin(self.heading)
+        along = point.s * self.length
+        return WaypointNode(self.x + along*c - point.d_nm*s,
+                            self.y + along*s + point.d_nm*c, ident=ident)
+
+    def coordinates(self, x: float, y: float) -> tuple[float, float]:
+        dx, dy = x - self.x, y - self.y
+        c, s = math.cos(self.heading), math.sin(self.heading)
+        return (dx*c + dy*s) / self.length, -dx*s + dy*c
+
+
+@lru_cache(maxsize=1024)
+def approach_axis(flight: ArrivalFlight, s_join: float = 4.0) -> ApproachAxis:
+    """Editable straight portion of the flyable base up to its tangent intercept."""
+    x, y = flight.entry_x_nm, flight.entry_y_nm
+    radius = min_turn_radius_nm(flight.entry_cas_kt, flight.entry_alt_ft)
+    end = tangent_final(x, y, s_join, radius)[0]
+    heading = leg_heading(WaypointNode(x, y), end)
+    length = math.hypot(end.x_nm - x, end.y_nm - y) if end.kind == "TF" else 0.0
+    return ApproachAxis(x, y, heading, length)
+
+
+def leg_length_nm(start: WaypointNode, end: WaypointNode) -> float:
+    if end.kind != "RF":
+        return math.hypot(end.x_nm-start.x_nm, end.y_nm-start.y_nm)
+    side = 1 if end.turn_left else -1
+    a = leg_heading(start, end)
+    b = leg_heading(start, end, at_end=True)
+    return end.radius_nm * ((side * (b-a)) % math.tau)
+
+
+def _arc_end(start: WaypointNode, heading: float, radius: float,
+             sweep: float, ident: str) -> WaypointNode:
+    side = math.copysign(1, sweep)
+    cx = start.x_nm - side * radius * math.sin(heading)
+    cy = start.y_nm + side * radius * math.cos(heading)
+    return WaypointNode(cx + side*radius*math.sin(heading+sweep),
+                        cy - side*radius*math.cos(heading+sweep),
+                        "RF", cx, cy, radius, side > 0, ident)
+
+
+def _departure(start: WaypointNode, heading: float, target: WaypointNode,
+               radius: float) -> list[WaypointNode]:
+    """Shortest arc + tangent to the next waypoint from a fixed initial heading."""
+    if abs(math.remainder(leg_heading(start, target) - heading, math.tau)) < 1e-7:
+        return []
+    paths = []
+    for side in (-1, 1):
+        cx = start.x_nm - side*radius*math.sin(heading)
+        cy = start.y_nm + side*radius*math.cos(heading)
+        dx, dy = target.x_nm - cx, target.y_nm - cy
+        dist = math.hypot(dx, dy)
+        if dist <= radius:
             continue
-        out.append(nd)
+        angle = math.atan2(dy, dx) - side*math.acos(radius/dist)
+        sweep = (side * (angle - heading + side*math.pi/2)) % math.tau
+        paths.append((math.sqrt(dist*dist-radius*radius)+radius*sweep, side*sweep))
+    if not paths:
+        raise ValueError("waypoint is inside the departure turn circles")
+    sweep = min(paths)[1]
+    parts = max(1, math.ceil(abs(sweep)/math.radians(150)))
+    out = []
+    for i in range(parts):
+        out.append(_arc_end(out[-1] if out else start, heading+i*sweep/parts,
+                            radius, sweep/parts, f"OUT{i}"))
     return out
 
 
-def build_edit_geometry(
-    flight: ArrivalFlight,
-    chain: EditChain,
-    faf_gate: FafGate | None = None,
-) -> EditGeometry:
-    """Compile ``chain`` into FAF-frame waypoints (IF/TF/RF) and a sampled 2D polyline.
-
-    The nominal direction heads from the entry point toward the intercept anchor
-    (or a downwind/base turn point when entering south of the FAF). A ``Vector``
-    or ``Arc`` starts at ``max(t_start, completion of the previous token)`` on a
-    single nominal ground-speed clock (effective starts in ``token_start_s``).
-    ``Speed`` sets one constant descent CAS and is only valid with
-    ``t_start == 0``. A deterministic ``StabilizedJoin`` onto
-    ``(-s_join, 0) -> (0, 0)`` is always appended; its JOIN node is moved
-    ``join_lead_nm`` further upstream so ``s_join`` is the stabilized length flown.
-    """
-    x0, y0 = flight.entry_x_nm, flight.entry_y_nm
-    join: StabilizedJoin = chain.join
-    s_join = max(join.s_join_nm, faf_gate.min_stabilized_nm if faf_gate else 4.0)
-    lead = join_lead_nm(join.intercept_deg)
-    s_node = s_join + lead  # x = -s_node is where the JOIN node sits
-    theta = math.radians(join.intercept_deg)
-    side = 1.0 if y0 >= 0.0 else -1.0
-
-    # Intercept point upstream of the join point on the aircraft's side
-    d_int = 4.5
-    ix = -s_node - d_int * math.cos(theta)
-    iy = side * d_int * math.sin(theta)
-
-    # Initial reference heading: toward a downwind-base point if entering south of join, else toward I
-    if x0 > -s_node - 2.0:
-        ref_x = -s_node - d_int - 4.0
-        ref_y = side * max(abs(y0) * 0.72, 7.5)
-    else:
-        ref_x, ref_y = ix, iy
-
-    cur_x, cur_y = x0, y0
-    cur_ang = math.atan2(ref_y - cur_y, ref_x - cur_x)
-    target_cas = float(flight.entry_cas_kt)
-    # Approximate ground speed (NM/s) for translating t_start -> along-track distance
-    gs_nm_s = max(0.055, (target_cas * 1.12) / 3600.0)
-
-    nodes: list[WaypointNode] = [WaypointNode(x0, y0, kind="IF", ident="ENTRY")]
-    poly_parts: list[NDArray[np.float64]] = [np.array([[x0, y0]], dtype=float)]
-    elapsed_t = 0.0
-    token_start_s: list[float] = []
-
-    def _invalid(reason: str) -> EditGeometry:
-        return EditGeometry(
-            nodes=tuple(nodes),
-            polyline_xy=np.vstack(poly_parts),
-            total_length_nm=0.0,
-            target_cas_kt=target_cas,
-            valid=False,
-            invalid_reason=reason,
-            token_start_s=tuple(token_start_s),
-            join_lead_nm=lead,
-        )
-
-    # Speed is a single constant descent CAS for the rollout (see module docstring), and it also
-    # fixes the ground-speed clock used to place every Vector/Arc, so resolve it up front.
-    for tok in chain.tokens:
-        if isinstance(tok, Speed):
-            if tok.t_start != 0.0:
-                return _invalid(
-                    f"Speed(t_start={tok.t_start:g}) unsupported: Speed is a constant descent CAS "
-                    "and must start at t_start=0"
-                )
-            target_cas = float(np.clip(tok.cas_kt, 185.0, 295.0))
-    gs_nm_s = max(0.055, (target_cas * 1.12) / 3600.0)
-
-    for idx, tok in enumerate(chain.tokens):
-        if isinstance(tok, Speed):
-            token_start_s.append(0.0)
+def filleted_approach(start: WaypointNode, corners: Sequence[WaypointNode], s_join: float,
+                      radius: float, initial_heading: float | None = None) -> list[WaypointNode]:
+    """Compile offset vertices to tangent TF/RF legs and the shortest tangent final."""
+    last = corners[-1] if corners else start
+    tail = tangent_final(last.x_nm, last.y_nm, s_join, radius)
+    out = [start]
+    if corners and initial_heading is not None:
+        out.extend(_departure(start, initial_heading, corners[0], radius))
+    for i, corner in enumerate(corners):
+        prev = out[-1]
+        nxt = corners[i+1] if i+1 < len(corners) else tail[0]
+        inbound, outbound = leg_heading(prev, corner), leg_heading(corner, nxt)
+        turn = math.remainder(outbound-inbound, math.tau)
+        if abs(turn) < 1e-7:
             continue
+        cut = radius * math.tan(abs(turn)/2)
+        if cut >= min(leg_length_nm(prev, corner), math.hypot(nxt.x_nm-corner.x_nm,
+                                                             nxt.y_nm-corner.y_nm)) - 1e-7:
+            raise ValueError("adjacent tangent turns overlap")
+        enter = WaypointNode(corner.x_nm-cut*math.cos(inbound),
+                             corner.y_nm-cut*math.sin(inbound), ident=corner.ident+"IN")
+        parts = math.ceil(abs(turn) / math.radians(150))
+        out.append(enter)
+        for k in range(parts):
+            out.append(_arc_end(out[-1], inbound+k*turn/parts, radius, turn/parts, corner.ident))
+    return out + tail
 
-        # Fly the current heading until max(t_start, previous token completion)
-        dt = max(0.0, tok.t_start - elapsed_t)
-        dist_adv = dt * gs_nm_s
-        dist_to_ref = math.hypot(ref_x - cur_x, ref_y - cur_y)
-        if dist_adv > max(0.0, dist_to_ref - 2.0) + 1e-9 and dist_adv > 1.0:
-            return _invalid(
-                f"token {idx} t_start={tok.t_start:g}s is beyond the reference leg "
-                f"({dist_adv:.1f} NM needed, {max(0.0, dist_to_ref - 2.0):.1f} NM available)"
-            )
-        if dist_adv > 0.05:
-            cur_x += dist_adv * math.cos(cur_ang)
-            cur_y += dist_adv * math.sin(cur_ang)
-            nodes.append(WaypointNode(cur_x, cur_y, kind="TF", ident=f"PRE{idx}"))
-            poly_parts.append(np.array([[cur_x, cur_y]], dtype=float))
-            elapsed_t += dt
-        token_start_s.append(elapsed_t)
 
-        if isinstance(tok, Vector):
-            # +delta_hdg_deg = turn left (+CCW in FAF frame)
-            new_ang = cur_ang + math.radians(tok.delta_hdg_deg)
-            nx = cur_x + tok.dist_nm * math.cos(new_ang)
-            ny = cur_y + tok.dist_nm * math.sin(new_ang)
-            nodes.append(WaypointNode(nx, ny, kind="TF", ident=f"VEC{idx}"))
-            poly_parts.append(np.array([[nx, ny]], dtype=float))
-            cur_x, cur_y = nx, ny
-            cur_ang = new_ang
-            elapsed_t += tok.dist_nm / gs_nm_s
-        elif isinstance(tok, Arc):
-            r_min = min_turn_radius_nm(target_cas, alt_ft=min(flight.entry_alt_ft, 10_000.0))
-            if tok.radius_nm < r_min * 0.95 or abs(tok.sweep_deg) < 5.0 or abs(tok.sweep_deg) > 175.0:
-                return _invalid(
-                    f"ARC radius {tok.radius_nm:.2f} < R_min {r_min:.2f} or invalid sweep"
-                )
-            # Ensure a short tangent entry TF leg exists before RF
-            if len(nodes) == 1:
-                step_in = 2.0
-                cur_x += step_in * math.cos(cur_ang)
-                cur_y += step_in * math.sin(cur_ang)
-                nodes.append(WaypointNode(cur_x, cur_y, kind="TF", ident=f"ARCI{idx}"))
-                poly_parts.append(np.array([[cur_x, cur_y]], dtype=float))
-                elapsed_t += step_in / gs_nm_s
+def _advance(nodes: list[WaypointNode], distance: float) -> tuple[list[WaypointNode], float]:
+    """Fly the actual edited TF/RF prefix up to a tactical activation station."""
+    out = [nodes[0]]
+    for end in nodes[1:]:
+        if end.ident == "FAF":
+            break
+        start = out[-1]
+        length = leg_length_nm(start, end)
+        heading = leg_heading(start, end)
+        if distance <= length + 1e-9:
+            if distance >= length - 1e-9:
+                return [*out, end], leg_heading(start, end, at_end=True)
+            if distance > 1e-8:
+                if end.kind == "RF":
+                    sweep = (1 if end.turn_left else -1) * distance / end.radius_nm
+                    out.append(_arc_end(start, heading, end.radius_nm, sweep, end.ident))
+                    heading += sweep
+                else:
+                    out.append(WaypointNode(start.x_nm+distance*math.cos(heading),
+                                            start.y_nm+distance*math.sin(heading), ident="PRE"))
+            return out, heading
+        out.append(end)
+        distance -= length
+    if distance <= 1e-8:
+        return out, 0.0
+    raise ValueError("t_start is beyond the editable approach")
 
-            turn_left = tok.sweep_deg > 0.0
-            perp = cur_ang + (math.pi / 2.0 if turn_left else -math.pi / 2.0)
-            cx = cur_x + tok.radius_nm * math.cos(perp)
-            cy = cur_y + tok.radius_nm * math.sin(perp)
-            a0 = math.atan2(cur_y - cy, cur_x - cx)
-            sweep_rad = math.radians(tok.sweep_deg)
-            a1 = a0 + sweep_rad
-            nx = cx + tok.radius_nm * math.cos(a1)
-            ny = cy + tok.radius_nm * math.sin(a1)
-            nodes.append(
-                WaypointNode(
-                    nx,
-                    ny,
-                    kind="RF",
-                    center_x_nm=cx,
-                    center_y_nm=cy,
-                    radius_nm=tok.radius_nm,
-                    turn_left=turn_left,
-                    ident=f"ARC{idx}",
-                )
-            )
-            arc_pts = _sample_arc_xy(cx, cy, tok.radius_nm, a0, sweep_rad)
-            poly_parts.append(arc_pts[1:])
-            cur_x, cur_y = nx, ny
-            cur_ang = cur_ang + sweep_rad
-            elapsed_t += (abs(sweep_rad) * tok.radius_nm) / gs_nm_s
-            # Add short tangent exit TF waypoint so Strangetide RF exit is tangent
-            step_out = 2.0
-            ex = cur_x + step_out * math.cos(cur_ang)
-            ey = cur_y + step_out * math.sin(cur_ang)
-            nodes.append(WaypointNode(ex, ey, kind="TF", ident=f"ARCO{idx}"))
-            poly_parts.append(np.array([[ex, ey]], dtype=float))
-            cur_x, cur_y = ex, ey
-            elapsed_t += step_out / gs_nm_s
 
-    # Recompute side from current position for clean join
-    join_side = 1.0 if cur_y >= 0.0 else -1.0
-    ix = -s_node - d_int * math.cos(theta)
-    iy = join_side * d_int * math.sin(theta)
-
-    # If still downstream of the intercept point, add a smooth downwind/base turn waypoint
-    if cur_x > ix + 1.5:
-        bx = min(ix - 3.5, -s_node - 7.5)
-        by = join_side * max(abs(cur_y) * 0.65, 6.5)
-        if math.hypot(bx - cur_x, by - cur_y) > 2.0:
-            nodes.append(WaypointNode(bx, by, kind="TF", ident="BASE"))
-            poly_parts.append(np.array([[bx, by]], dtype=float))
-            cur_x, cur_y = bx, by
-
-    # Intercept -> Join -> FAF (stabilized final along -x)
-    if math.hypot(ix - cur_x, iy - cur_y) > 1.5:
-        nodes.append(WaypointNode(ix, iy, kind="TF", ident="INTC"))
-        poly_parts.append(np.array([[ix, iy]], dtype=float))
-    nodes.append(WaypointNode(-s_node, 0.0, kind="TF", ident="JOIN"))
-    poly_parts.append(np.array([[-s_node, 0.0]], dtype=float))
-    nodes.append(WaypointNode(0.0, 0.0, kind="TF", ident="FAF"))
-    poly_parts.append(np.array([[0.0, 0.0]], dtype=float))
-
-    nodes = _dedup_close_nodes(nodes)
-    poly = np.vstack(poly_parts)
-    seg = np.diff(poly, axis=0)
-    total_len = float(np.sum(np.hypot(seg[:, 0], seg[:, 1])))
-    return EditGeometry(
-        nodes=tuple(nodes),
-        polyline_xy=poly,
-        total_length_nm=total_len,
-        target_cas_kt=target_cas,
-        valid=True,
-        token_start_s=tuple(token_start_s),
-        join_lead_nm=lead,
-    )
+@lru_cache(maxsize=8192)
+def build_edit_geometry(
+    flight: ArrivalFlight, chain: EditChain, faf_gate: FafGate | None = None,
+) -> EditGeometry:
+    """Build structural RF fillets, activate tactical edits on that route, then rejoin final."""
+    s_join = max(chain.join.s_join_nm, faf_gate.min_stabilized_nm if faf_gate else 4)
+    axis = approach_axis(flight, s_join)
+    start = WaypointNode(axis.x, axis.y, "IF", ident="ENTRY")
+    flown = [start]
+    cas = flight.entry_cas_kt
+    times = []
+    try:
+        for tok in chain.tokens:
+            if isinstance(tok, Speed):
+                if tok.t_start != 0:
+                    raise ValueError("Speed must start at t_start=0")
+                cas = float(np.clip(tok.cas_kt, 185, 295))
+        gs = max(0.055, cas * 1.12 / 3600)
+        radius = min_turn_radius_nm(max(flight.entry_cas_kt, cas), flight.entry_alt_ft)
+        corners = [axis.waypoint(pt, f"D{i}") for i, pt in enumerate(chain.structural)]
+        heading = approach_axis(flight, faf_gate.min_stabilized_nm if faf_gate else 4).heading
+        route = filleted_approach(start, corners, s_join, radius, heading)
+        elapsed = 0.0
+        for i, tok in enumerate(chain.tokens):
+            if isinstance(tok, Speed):
+                times.append(0.0)
+                continue
+            dt = max(0.0, tok.t_start - elapsed)
+            prefix, heading = _advance(route, dt * gs)
+            flown.extend(prefix[1:])
+            passed = {n.ident.removesuffix("IN") for n in prefix}
+            corners = [c for c in corners if c.ident not in passed]
+            elapsed += dt
+            times.append(elapsed)
+            here = flown[-1]
+            if isinstance(tok, Vector):
+                heading += math.radians(tok.delta_hdg_deg)
+                flown.append(WaypointNode(here.x_nm+tok.dist_nm*math.cos(heading),
+                                          here.y_nm+tok.dist_nm*math.sin(heading), ident=f"VEC{i}"))
+                elapsed += tok.dist_nm / gs
+            else:
+                if tok.radius_nm < min_turn_radius_nm(cas, flight.entry_alt_ft) or not 5 <= abs(tok.sweep_deg) <= 175:
+                    raise ValueError("ARC radius below R_min or invalid sweep")
+                sweep = math.radians(tok.sweep_deg)
+                flown.append(_arc_end(here, heading, tok.radius_nm, sweep, f"ARC{i}"))
+                heading += sweep
+                elapsed += abs(sweep)*tok.radius_nm / gs
+                # A straight tangent exit keeps the subsequent TF connection flyable.
+                flown.append(WaypointNode(flown[-1].x_nm + tok.radius_nm*math.cos(heading),
+                                          flown[-1].y_nm + tok.radius_nm*math.sin(heading), ident=f"EXIT{i}"))
+                elapsed += tok.radius_nm / gs
+            route = filleted_approach(flown[-1], corners, s_join, radius, heading)
+        nodes = tuple(flown + route[1:])
+    except ValueError as exc:
+        return EditGeometry(tuple(flown), nodes_polyline(flown), 0.0, cas, False, str(exc), tuple(times))
+    length = sum(leg_length_nm(a, b) for a,b in zip(nodes, nodes[1:]))
+    return EditGeometry(nodes, nodes_polyline(nodes), length, cas, token_start_s=tuple(times))
 
 
 def nodes_to_flight_plan(
@@ -361,6 +391,14 @@ class NominalFlightInfo:
     t_nom_s: float
     t_min_s: float
     t_max_s: float
+    reference_chain: EditChain = EditChain()
+    # Independently flyable samples of (descent CAS, analytical length, transit seconds).
+    timing_samples: tuple[tuple[float, float, float], ...] = ()
+
+    @property
+    def t_ref_s(self) -> float:
+        """Wave-relative FAF time of the cached flyable operational reference."""
+        return self.t_nom_s
 
 
 DEFAULT_OUTPUT_DT_S = 2.0
@@ -383,7 +421,8 @@ class StrangetideSimulator:
         if not base_scenario_path.is_file():
             raise FileNotFoundError(f"Missing Strangetide base scenario: {base_scenario_path}")
         self._base_scenario = self._st.load_scenario(str(base_scenario_path))
-        self._nominal_cache: dict[tuple[str, str], NominalFlightInfo] = {}
+        self._nominal_cache: dict[tuple[WindSpec, ArrivalFlight], NominalFlightInfo] = {}
+        self._chain_cache: OrderedDict[tuple, Trajectory4D] = OrderedDict()
         self._weather_cache: dict[WindSpec, object] = {}
 
     def _weather_for(self, wind: WindSpec) -> object:
@@ -418,7 +457,7 @@ class StrangetideSimulator:
         if cached is None:
             nodes = build_edit_geometry(flight, EditChain(), self.env.faf_gate).nodes
             if len(nodes) >= 2:
-                ang = math.atan2(nodes[1].y_nm - nodes[0].y_nm, nodes[1].x_nm - nodes[0].x_nm)
+                ang = leg_heading(nodes[0], nodes[1])
                 cached = float(self.env.frame.faf_angle_to_true_heading(ang))
             else:
                 cached = float(self.env.frame.runway_heading_deg)
@@ -563,6 +602,11 @@ class StrangetideSimulator:
         valid_indices: list[int] = []
         out: list[Trajectory4D | None] = [None] * len(chains)
         for i, ch in enumerate(chains):
+            key = (flight, ch, wind, off_chart)
+            if key in self._chain_cache:
+                out[i] = self._chain_cache[key]
+                self._chain_cache.move_to_end(key)
+                continue
             geom = build_edit_geometry(flight, ch, self.env.faf_gate)
             if not geom.valid:
                 out[i] = Trajectory4D(
@@ -585,39 +629,61 @@ class StrangetideSimulator:
         if specs:
             sim_res = self.simulate_nodes_batch(specs)
             for idx, tr in zip(valid_indices, sim_res, strict=True):
+                tr = replace(tr, n_structural=chains[idx].n_structural)
                 out[idx] = tr
+                self._chain_cache[flight, chains[idx], wind, off_chart] = tr
+                if len(self._chain_cache) > 2048:
+                    self._chain_cache.popitem(last=False)
         return [r for r in out if r is not None]
 
     def get_wave_nominals(self, wave: ArrivalWave) -> dict[str, NominalFlightInfo]:
         """Cached baseline nominal trajectories and reachable windows for every flight in ``wave``."""
-        missing = [f for f in wave.flights if (wave.wave_id, f.flight_id) not in self._nominal_cache]
-        if missing:
-            # Batch simulate nominal + fast + slow/delayed probes for all missing flights at once
-            specs = []
-            for f in missing:
-                nom_ch = EditChain()
-                fast_ch = EditChain(tokens=(Speed(0.0, min(290.0, f.entry_cas_kt + 30.0)),))
-                slow_ch = EditChain(
-                    tokens=(
-                        Speed(0.0, max(195.0, f.entry_cas_kt - 30.0)),
-                        Vector(30.0, -60.0 if f.entry_y_nm < 0 else 60.0, 14.0),
-                    ),
-                    join=StabilizedJoin(s_join_nm=10.0, intercept_deg=30.0),
-                )
-                for ch in (nom_ch, fast_ch, slow_ch):
-                    geom = build_edit_geometry(f, ch, self.env.faf_gate)
-                    specs.append((f, geom.nodes, geom.target_cas_kt, wave.wind, ch.n_tokens, False))
-            trajs = self.simulate_nodes_batch(specs)
-            for i, f in enumerate(missing):
-                t_nom_tr, t_fast_tr, t_slow_tr = trajs[3 * i], trajs[3 * i + 1], trajs[3 * i + 2]
-                t_nom = t_nom_tr.faf_time_s if math.isfinite(t_nom_tr.faf_time_s) else f.entry_time_s + 600.0
-                t_min = min(t_nom, t_fast_tr.faf_time_s) if math.isfinite(t_fast_tr.faf_time_s) else t_nom - 45.0
-                t_max = max(t_nom + 450.0, t_slow_tr.faf_time_s + 180.0) if math.isfinite(t_slow_tr.faf_time_s) else t_nom + 480.0
-                self._nominal_cache[(wave.wave_id, f.flight_id)] = NominalFlightInfo(
-                    flight_id=f.flight_id,
-                    nominal_traj=t_nom_tr,
-                    t_nom_s=t_nom,
-                    t_min_s=t_min,
-                    t_max_s=t_max,
-                )
-        return {f.flight_id: self._nominal_cache[(wave.wave_id, f.flight_id)] for f in wave.flights}
+        from mountaincarve.inner.candidates import generate_candidates
+
+        for f in wave.flights:
+            key = (wave.wind, f)
+            if key in self._nominal_cache:
+                continue
+            base = EditChain()
+            length = build_edit_geometry(f, base, self.env.faf_gate).total_length_nm
+            # Vary only speed and the legal final station of the same tangent family.
+            # This measures descent/deceleration time versus path length without
+            # prescribing a lateral delay manoeuvre. Only flyable probes enter the fit.
+            probes = [base]
+            for cas in dict.fromkeys((f.entry_cas_kt, 195.0, 250.0, 290.0)):
+                tokens = () if cas == f.entry_cas_kt else (Speed(0, cas),)
+                for extension in (0.0, length / 6, length / 3, 2 * length / 3):
+                    chain = EditChain(tokens=tokens, join=StabilizedJoin(
+                        self.env.faf_gate.min_stabilized_nm + extension))
+                    if chain != base:
+                        probes.append(chain)
+            trajs = self.simulate_chains_batch(f, probes, wave.wind)
+
+            def flyable(tr):
+                return (math.isfinite(tr.faf_time_s)
+                        and check_trajectory_against_scheduled(tr, f.wake, [], self.env)[0])
+
+            verified = [(ch, tr) for ch, tr in zip(probes, trajs, strict=True) if flyable(tr)]
+            samples = []
+            for ch, tr in verified:
+                geom = build_edit_geometry(f, ch, self.env.faf_gate)
+                samples.append((geom.target_cas_kt, geom.total_length_nm,
+                                tr.faf_time_s - f.entry_time_s))
+            if not flyable(trajs[0]):
+                candidates = generate_candidates(f, 0.0, expanded=True, n_candidates=64)
+                rollouts = self.simulate_chains_batch(f, candidates, wave.wind)
+                verified.extend((ch, tr) for ch, tr in zip(candidates, rollouts, strict=True)
+                                if flyable(tr))
+            if verified:
+                fastest = min(verified, key=lambda pair: pair[1].faf_time_s)
+                chain, reference = verified[0] if verified[0][0] == EditChain() else fastest
+                t_nom = reference.faf_time_s
+                t_min = fastest[1].faf_time_s
+                # Scheduling horizon, not a claim that every time in the interval is reachable.
+                t_max = t_nom + 450.0
+            else:
+                chain, reference = probes[0], trajs[0]  # retain the failure for diagnostics
+                t_nom, t_min, t_max = math.inf, math.inf, -math.inf
+            self._nominal_cache[key] = NominalFlightInfo(
+                f.flight_id, reference, t_nom, t_min, t_max, chain, tuple(samples))
+        return {f.flight_id: self._nominal_cache[(wave.wind, f)] for f in wave.flights}

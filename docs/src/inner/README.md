@@ -11,18 +11,21 @@ Per-wave, chart-neutral sequencer (plan §3). Entry point: `sequencer.solve_wave
 
 ## `candidates.py` (§3.3, §5)
 - `generate_candidates(flight, dt_req_s, motif_archive=, rng=, n_candidates=, expanded=)`.
-- Motifs take at most 50% of the budget. The nominal chain is always present. The remainder is split by family quotas (about 30% 1-token `Vector`, 15% 1-token `Arc`, 20% 2-token, 25% join/`Speed` core; unused quota spills over), then random exploratory edits fill any gap. Motifs come first in the returned list, then the nominal chain.
+- Samples continuous speed, vector and arc parameters, and one or two ordered structural waypoints. Signed offsets bracket the ellipse implied by requested extra distance on either side of the base tangent. Motifs take at most one quarter of the budget.
+- Structural stations are fractions of the editable straight approach. Radius-limited fillets and an entry turn compile to explicit RF legs. Tactical activations walk the edited TF/RF legs by distance and preserve downstream structural stations. Both counts are available on the chain.
+- The beam independently checks the complete incumbent against separation, CPS and the current wave objective. On collapse it reports the placement step and candidate flight IDs. Tier 2 verifies deduplicated candidates in batches, including geometrically valid ETA rejects on exhaustion.
 
 ## `prescreen.py` (§3.3, §6 M0)
 - `prescreen_candidates(..., eta_tol_s=25, t_floor_s=None)`: keep-out test, ETA estimate, grid-weight integral, ops-cost estimate; returns `(survivors sorted by score, rejected)`.
 - Floor semantics: `t_floor_s` is a hard separation floor, cut only if the estimate is below it by more than `FLOOR_MARGIN_S = 12 s`; arriving before the slot but after the floor is not penalized. `None` means no early-side cut. The late-side cut (`eta_err > eta_tol_s`) always applies. `allow_earlier_than_slot` is a deprecated alias.
-- ETA model: `nominal_profile` builds a time-to-go versus distance-to-go profile from the cached nominal rollout; `estimate_faf_time_s` reads it at the candidate's path length (times `CORNER_FACTOR = 0.996`). `Speed` edits are ignored in the estimate. Falls back to constant speed when the nominal is unusable.
+- ETA model: `nominal_profile` builds a time-to-go versus distance-to-go and altitude profile from the cached flyable rollout; `estimate_faf_time_s` reads time at the candidate's path length (times `CORNER_FACTOR = 0.996`). Verified speed and stabilized-station probes calibrate the transit residual against distance and descent CAS. Falls back to constant speed when the nominal is unusable.
 - `calibrate_prescreen`: simulates every candidate with the production prescreen call (same tolerance, floor derived by `floor_from_scheduled` unless given). `PrescreenCalibration` reports `false_rejection_rate`, `false_rejections_by_reason` (keep-out / early / late / invalid), `best_feasible_survived`, `best_feasible_in_topk`, `topk_miss`, `mean_eta_abs_err_s`, `mean_eta_signed_err_s`, `floor_s`.
 
 ## `simulator.py` (§3.1, §3.3)
-- `build_edit_geometry` (IF/TF/RF nodes, downwind/base turn, JOIN), `nodes_to_flight_plan`, `StrangetideSimulator` (`simulate_nodes_batch`/`simulate_chains_batch` via `simulate_many`, layered wind, cached `get_wave_nominals` with `t_nom_s`, `t_min_s`, `t_max_s`).
+- `build_edit_geometry` (IF/TF/RF nodes, JOIN), `nodes_to_flight_plan`, `StrangetideSimulator` (`simulate_nodes_batch`/`simulate_chains_batch` via `simulate_many`, layered wind, cached `get_wave_nominals` with `t_nom_s`, `t_min_s`, `t_max_s`).
 - Token semantics: `Speed` only at `t_start == 0` (other values make the geometry invalid), because a Strangetide leg speed window is a crossing constraint with anticipated deceleration and cannot raise speed. A lateral token whose `t_start` has passed starts when the previous token completes; effective starts are in `EditGeometry.token_start_s`.
-- JOIN node sits `join_lead_nm(intercept)` upstream of `-s_join` so `s_join_nm` is the stabilized length actually flown.
+- The base route takes the shortest forward straight/tangent RF into the stabilized final. Both circle centers are considered at the planned turn radius. Large sweeps are split at 150 degrees. Edited routes use the same join.
+- Nominal references are cached by full flight state and wind. A failed base triggers a search for the fastest individually flyable alternative. An empty feasible set has an infinite reference time and an empty scheduling window.
 - Entry heading is `flight.entry_heading_deg` or the first leg of the nominal route, independent of the candidate route.
 - Output sampling: `output_dt_s` (default 2 s) sets the rollout sample interval; event samples are always included.
 
@@ -39,3 +42,7 @@ Per-wave, chart-neutral sequencer (plan §3). Entry point: `sequencer.solve_wave
 - Stage 1 ETA is a heuristic from the nominal profile; it can still reject truly feasible candidates (measure with `calibrate_prescreen`). Tier 2 re-screens rejected candidates with a looser tolerance.
 - Beam search with 1-opt on at most `n_1opt_flights` flights is not optimal; no exactness claim.
 - The token activation clock uses an approximate ground speed derived from CAS, not the simulated rollout.
+
+## Price-guided proposals
+
+`price_path.price_paths` runs eight-neighbour shortest paths to the base tangent at three distance-price trade-offs. Cell costs follow the simulated altitude profile and exclude keep-outs. The largest lateral deviation and largest remaining residual give one- and two-offset proposals. The sequencer scores these alongside local variations of accepted offsets, with full 4D verification.

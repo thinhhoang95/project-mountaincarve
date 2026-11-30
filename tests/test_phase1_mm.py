@@ -203,6 +203,21 @@ def test_exploration_keeps_best_feasible_not_latest(calls) -> None:
     assert res.solutions["W001"].j_ops == pytest.approx(base + 10.0)
 
 
+def test_priced_exploration_hands_a_more_expensive_shared_route_to_mm(calls) -> None:
+    waves = [make_wave(i) for i in range(5)]
+    def fn(wave, weights, config, archive, n):
+        # One aircraft starts on its own row. Joining the other four costs
+        # extra fuel but saves more in the empty-cell toll at the current price.
+        row = 1 if wave == waves[0] and n <= len(waves) else 0
+        return solution(wave, row, weights, extra_fuel=12 if wave == waves[0] and row == 0 else 0)
+
+    log = calls(fn)
+    cfg = _cfg(explore_iters=2, mm_iters=1, sigma_end_nm=0)
+    res = p1.run_phase1(waves, ENV, SIM, config=cfg)
+    assert log[2*len(waves)]["inc"] == {waves[0].flights[0].flight_id: chain_for(0)}
+    assert res.solutions[waves[0].wave_id].j_ops > solution(waves[0], 1, None).j_ops
+
+
 def test_unsolved_waves_retried_zero_toll_then_widened(calls) -> None:
     waves = [make_wave(0), make_wave(1), make_wave(2)]
     base_beam = 3
@@ -350,3 +365,36 @@ def test_archive_independent_of_wave_order_within_iteration(calls) -> None:
     b = p1.run_phase1(list(reversed(waves)), ENV, SIM, config=cfg)
     c = p1.run_phase1(waves[2:] + waves[:2], ENV, SIM, config=cfg)
     assert _archive_snapshot(a) == _archive_snapshot(b) == _archive_snapshot(c)
+
+
+def test_exact_objective_pass_accepts_true_improvement_rejected_by_surrogate() -> None:
+    """A move can raise the tangent MM upper bound yet lower the exact concave objective."""
+    from mountaincarve.penalty import mm_accept, mm_weights
+
+    waves = [make_wave(0), make_wave(1)]
+    params = PenaltyParams(lam=12.0, alpha=0.5, eps=0.05)
+    # Both waves start on row 0 (j_ops = 100 each -> mean 100); row 1 has extra_fuel = -18
+    # (cheaper fuel, occupies 6 new empty cells with slope w_0 = 12 * 0.5 / sqrt(0.05) ~= 26.83/cell).
+    # Tangent surrogate penalty for moving W0 to row 1 is ~6 * 26.83 = +161 >> -18 fuel saving,
+    # so mm_accept rejects it. Exact bank objective delta for moving W0 to row 1:
+    # fuel delta = -9.0, exact penalty delta = 12 * 6 * ((0.55^0.5 - 1.05^0.5) + (0.55^0.5 - 0.05^0.5))
+    # = 72 * (-0.283 + 0.518) = +16.9... so with extra_fuel=-40, mean fuel delta = -20 -> net -3.1!
+    w0_r0 = solution(waves[0], 0, None, extra_fuel=0.0)
+    w1_r0 = solution(waves[1], 0, None, extra_fuel=0.0)
+    w0_r1 = solution(waves[0], 1, None, extra_fuel=-40.0)
+
+    rho0 = 0.5 * (w0_r0.drho + w1_r0.drho)
+    w_k = mm_weights(rho0, params, None)
+    assert not mm_accept(True, w0_r1.j_ops, w0_r1.drho, w0_r0.j_ops, w0_r0.drho, w_k)
+
+    obj0 = 0.5 * (w0_r0.j_ops + w1_r0.j_ops) + penalty_value(rho0, params, None)
+    accepted = {"W000": w0_r0, "W001": w1_r0}
+    archive = {"W000": [w0_r0, w0_r1], "W001": [w1_r0]}
+    rho1, n_upd, wids = p1.exact_objective_pass(waves, accepted, archive, params, None)
+    obj1 = 0.5 * (accepted["W000"].j_ops + accepted["W001"].j_ops) + penalty_value(rho1, params, None)
+
+    assert n_upd == 1
+    assert wids == ["W000"]
+    assert accepted["W000"] is w0_r1
+    assert obj1 < obj0 - 0.5
+

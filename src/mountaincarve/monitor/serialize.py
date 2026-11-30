@@ -128,6 +128,9 @@ def chain_view(chain: Any) -> dict[str, Any]:
         return {"text": "-", "tokens": [], "n_tokens": 0}
     toks = []
     parts = []
+    for wp in getattr(chain, "structural", ()):
+        toks.append({"kind": "Dogleg", "s": wp.s, "d_nm": wp.d_nm})
+        parts.append(f"OFFSET {wp.d_nm:+.1f}nm at {wp.s:.2f}")
     for t in getattr(chain, "tokens", ()):
         name = type(t).__name__
         d = clean(t)
@@ -192,6 +195,7 @@ def wave_solution_view(
         }
         t_nom = nominal_faf_s.get(f.flight_id) if nominal_faf_s else None
         row["t_nom_s"] = clean(t_nom)
+        row["t_ref_s"] = clean(t_nom)
         if tr is not None:
             row.update(
                 faf_time_s=clean(tr.faf_time_s),
@@ -276,6 +280,9 @@ def chart_view(chart: Any) -> dict[str, Any]:
                 "support_count": b.support_count,
                 "wave_ids": list(b.wave_ids),
                 "median_delay_s": clean(b.median_delay_s),
+                "alt_profile_ft": clean(getattr(b, "alt_profile_ft", None)),
+                "transition_support": clean(getattr(b, "transition_support", None)),
+                "turn_support": clean(getattr(b, "turn_support", None)),
                 "n_legs": b.n_legs,
                 "nodes": [clean(n) for n in b.nodes],
             }
@@ -284,5 +291,7 @@ def chart_view(chart: Any) -> dict[str, Any]:
         "name": chart.name,
         "branch_count": chart.branch_count,
         "branches": branches,
+        "validation": clean(getattr(chart, "validation", ())),
+        "unassigned": clean(getattr(chart, "unassigned", ())),
         "pruning_log": [clean(p) for p in getattr(chart, "pruning_log", ())],
     }

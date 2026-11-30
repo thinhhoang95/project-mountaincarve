@@ -17,6 +17,8 @@ class AnnealStep:
     sigma_nm: float
     eta: float
     batch_size: int
+    structural_cost_scale: float = 0.0
+    trust_fraction: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,9 @@ class Phase1Config:
     motif_decay: float = 0.8  # per-outer-iteration decay of motif use weight
     motif_max_stale_iters: int = 8
 
+    # Per-wave archive of complete feasible solutions for exact-objective coordinate pass
+    wave_archive_size: int = 12
+
     # Pre-MM retry of unsolved waves (zero toll, then widened search at zero toll)
     retry_beam_factor: float = 2.0
     retry_cand_factor: float = 1.5
@@ -72,7 +77,7 @@ def build_explore_schedule(cfg: Phase1Config, n_waves: int) -> list[AnnealStep]:
                     eps=cfg.eps_start,
                     sigma_nm=cfg.sigma_start_nm,
                     eta=cfg.ema_eta,
-                    batch_size=min(n_waves, max(1, cfg.min_batch_size)),
+                    batch_size=n_waves if i == 0 else min(n_waves, max(1, cfg.min_batch_size)),
                 )
             )
         else:
@@ -98,6 +103,8 @@ def build_explore_schedule(cfg: Phase1Config, n_waves: int) -> list[AnnealStep]:
                     sigma_nm=sigma,
                     eta=cfg.ema_eta,
                     batch_size=b_sz,
+                    structural_cost_scale=frac,
+                    trust_fraction=1.0-frac,
                 )
             )
     return steps

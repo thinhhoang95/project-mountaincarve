@@ -24,7 +24,8 @@ from numpy.typing import NDArray
 
 from mountaincarve.env import TmaEnvironment, Trajectory4D
 from mountaincarve.grid import Grid3D
-from mountaincarve.inner.simulator import StrangetideSimulator, WaypointNode, min_turn_radius_nm
+from mountaincarve.inner.simulator import (StrangetideSimulator, WaypointNode, filleted_approach,
+    min_turn_radius_nm, nodes_polyline, tangent_final, leg_length_nm)
 from mountaincarve.outer.phase1 import Phase1Result
 
 if TYPE_CHECKING:
@@ -35,7 +36,6 @@ Cell3D = tuple[int, int, int]  # (k, j, i)
 # Prototype simulation assumptions (plan §4.2; provisional placeholders)
 PROTO_MIN_LEG_NM = 2.5
 PROTO_MIN_FINAL_NM = 4.0
-PROTO_JOIN_LEAD_NM = 1.5  # JOIN sits this far upstream of the stabilized-final length
 PROTO_MAX_INTERCEPT_DEG = 30.0
 
 
@@ -292,109 +292,56 @@ def _polyline_to_chart_nodes(
     fit_rf: bool = True,
     max_cas_kt: float = 280.0,
     rf_alt_ft: float = 8_000.0,
-    join_lead_nm: float = PROTO_JOIN_LEAD_NM,
-    max_intercept_deg: float = PROTO_MAX_INTERCEPT_DEG,
+    observed_join_nm: float | None = None,
 ) -> tuple[WaypointNode, ...]:
-    """Simplify a centerline polyline into ``IF``/``TF``(/``RF``) nodes + stabilized final.
+    """Fit an observed prefix and a tangent RF final; score along the entire observed track.
 
-    JOIN is placed at ``x = -(min_final_nm + join_lead_nm)``. If the track into JOIN would be
-    more than ``max_intercept_deg`` off the final course, an intercept fix is inserted on the
-    aircraft's side so the final turn is at most that angle. RF radii use ``R_min`` at
-    ``max_cas_kt`` (the fastest speed the chart sequencer flies).
+    Prefix truncation is a fit variable. Keeping the last turn's sampled vertices
+    as TF corners would turn twice. Compare all RDP prefixes and retain a radius
+    and cut with legal leg lengths and the smallest full-track fitting error.
     """
-    join_x = -(min_final_nm + join_lead_nm)
-    on_final = (xy[:, 0] >= join_x - 0.5) & (np.abs(xy[:, 1]) <= 1.2)
-    off = np.flatnonzero(~on_final)
-    up_pts = xy[: int(off[-1]) + 1] if len(off) else xy[:1]
-    while len(up_pts) > 1 and up_pts[-1, 0] > join_x - 1.0:
-        up_pts = up_pts[:-1]
-    if len(up_pts) < 2 and len(xy) >= 2 and len(up_pts) == 0:
-        up_pts = xy[:2]
-
-    simp = _enforce_min_leg_length(_rdp_2d(up_pts, eps=rdp_eps_nm), min_leg_nm)
-
-    join_pt = np.array([join_x, 0.0], dtype=float)
-    faf_pt = np.array([0.0, 0.0], dtype=float)
-    while len(simp) > 1 and float(np.hypot(*(simp[-1] - join_pt))) < min_leg_nm:
-        simp = simp[:-1]
-
-    # Intercept control: final turn at JOIN <= max_intercept_deg
-    th = math.radians(max_intercept_deg)
-    for _ in range(4):
-        u_pt = simp[-1]
-        dx = join_x - float(u_pt[0])
-        ay = abs(float(u_pt[1]))
-        if math.degrees(math.atan2(ay, dx)) <= max_intercept_deg:
-            break
-        side = 1.0 if u_pt[1] >= 0.0 else -1.0
-        d_int = max(min_leg_nm, min(math.hypot(dx, ay) * 0.5, ay / math.sin(th)))
-        intc = np.array([join_x - d_int * math.cos(th), side * d_int * math.sin(th)])
-        if len(simp) > 1 and float(np.hypot(*(intc - u_pt))) < min_leg_nm:
-            simp = simp[:-1]
-            continue
-        simp = np.vstack([simp, intc])
-        break
-
-    nodes: list[WaypointNode] = [
-        WaypointNode(float(simp[0, 0]), float(simp[0, 1]), kind="IF", ident=f"{branch_prefix}0")
-    ]
-    r_min = min_turn_radius_nm(max_cas_kt, alt_ft=rf_alt_ft)
-
-    i = 1
-    while i < len(simp):
-        if fit_rf and i < len(simp) - 1:
-            p_prev = np.array([nodes[-1].x_nm, nodes[-1].y_nm])
-            p_curr = simp[i]
-            p_next = simp[i + 1]
-            v1 = p_curr - p_prev
-            v2 = p_next - p_curr
-            l1, l2 = float(np.hypot(*v1)), float(np.hypot(*v2))
-            if l1 >= 6.0 and l2 >= 6.0:
-                u1, u2 = v1 / l1, v2 / l2
-                dot = float(np.clip(np.dot(u1, u2), -1.0, 1.0))
-                turn_rad = math.acos(dot)
-                if math.radians(25.0) <= turn_rad <= math.radians(100.0):
-                    r_arc = max(r_min * 1.25, 3.2)
-                    t_dist = r_arc * math.tan(turn_rad / 2.0)
-                    if t_dist < min(l1, l2) - min_leg_nm:
-                        p_in = p_curr - u1 * t_dist
-                        p_out = p_curr + u2 * t_dist
-                        cross = float(u1[0] * u2[1] - u1[1] * u2[0])
-                        turn_left = cross > 0.0
-                        perp = np.array([-u1[1], u1[0]]) if turn_left else np.array([u1[1], -u1[0]])
-                        center = p_in + perp * r_arc
-                        nodes.append(
-                            WaypointNode(
-                                float(p_in[0]),
-                                float(p_in[1]),
-                                kind="TF",
-                                ident=f"{branch_prefix}{i}A",
-                            )
-                        )
-                        nodes.append(
-                            WaypointNode(
-                                float(p_out[0]),
-                                float(p_out[1]),
-                                kind="RF",
-                                center_x_nm=float(center[0]),
-                                center_y_nm=float(center[1]),
-                                radius_nm=float(r_arc),
-                                turn_left=turn_left,
-                                ident=f"{branch_prefix}{i}R",
-                            )
-                        )
-                        i += 1
-                        continue
-        nodes.append(
-            WaypointNode(
-                float(simp[i, 0]), float(simp[i, 1]), kind="TF", ident=f"{branch_prefix}{i}"
-            )
-        )
-        i += 1
-
-    nodes.append(WaypointNode(float(join_pt[0]), float(join_pt[1]), kind="TF", ident="JOIN"))
-    nodes.append(WaypointNode(float(faf_pt[0]), float(faf_pt[1]), kind="TF", ident="FAF"))
-    return tuple(nodes)
+    xy = np.asarray(xy, dtype=float)
+    simp = _rdp_2d(xy, rdp_eps_nm)
+    s_join = max(min_final_nm, observed_join_nm or min_final_nm)
+    if observed_join_nm is None and len(simp) >= 2 and np.linalg.norm(simp[-1]) < 1e-6:
+        # An already straight observed leg can establish a longer final.
+        for x, y in simp[-2::-1]:
+            if abs(y) > 1e-6 or x >= 0:
+                break
+            s_join = max(s_join, -x)
+    radius = 1.25 * min_turn_radius_nm(max_cas_kt, rf_alt_ft)
+    source = _arc_resample(xy, 64)
+    origin = WaypointNode(*xy[0], "IF", ident=f"{branch_prefix}0")
+    best = None
+    best_error = math.inf
+    fixed = []
+    for i in range(max(1, len(simp)-1)):
+        if i:
+            fixed.append(WaypointNode(*simp[i], ident=f"{branch_prefix}{i}"))
+        last = fixed[-1] if fixed else origin
+        # Increasing the bank radius can give a small-angle RF the chart's
+        # minimum leg length. Very large radii cannot improve a finite-source fit.
+        r = radius
+        while r <= max(radius*2, 2*float(np.linalg.norm(np.ptp(xy, axis=0)))):
+            try:
+                if fit_rf:
+                    route = filleted_approach(origin, fixed, s_join, r)
+                else:
+                    route = [origin, *fixed, *tangent_final(last.x_nm, last.y_nm, s_join, r)]
+            except ValueError:
+                break
+            lengths = [leg_length_nm(a,b) for a,b in zip(route,route[1:])]
+            if len(route) >= 3 and all(d >= min_leg_nm - 1e-6 for d in lengths[:-1]):
+                fitted = _arc_resample(nodes_polyline(route), 64)
+                error = float(np.mean(np.linalg.norm(fitted-source,axis=1)**2))
+                if error < best_error:
+                    best, best_error = tuple(route), error
+                break
+            r *= 2
+    if best is not None:
+        return best
+    # Keep genuinely close-in, unchartable input diagnosable by validate_chart.
+    return tuple([origin, *tangent_final(origin.x_nm, origin.y_nm, s_join, radius)])
 
 
 # ---------------------------------------------------------------------------
@@ -550,6 +497,7 @@ def _fit_centerline(
     rdp_eps_nm: float,
     fit_rf: bool,
     min_final_nm: float,
+    observed_join_nm: float | None = None,
     min_leg_nm: float = PROTO_MIN_LEG_NM,
     max_cas_kt: float = 280.0,
     max_dev_nm: float = 4.0,
@@ -571,6 +519,7 @@ def _fit_centerline(
             fit_rf=rf,
             max_cas_kt=max_cas_kt,
             rf_alt_ft=rf_alt,
+            observed_join_nm=observed_join_nm,
         )
         alts = _node_altitudes(nodes, center_xyz)
         fitted = _nodes_xyz(nodes, alts)
@@ -628,22 +577,17 @@ def _cluster_stream_with_overflow(
         return [], []
     w = 1.5 * cluster_tol_nm if alt_weight_nm_per_kft is None else alt_weight_nm_per_kft
     sigs = [_traj_signature(tr) for _, tr, _ in items]
-    clusters: list[list[int]] = []
-    centroids: list[NDArray[np.float64]] = []
-    for idx, sig in enumerate(sigs):
-        best_c, best_d = -1, math.inf
-        for ci, cent in enumerate(centroids):
-            d = _signature_distance(sig, cent, w)
-            if d < best_d:
-                best_c, best_d = ci, d
-        if best_c >= 0 and best_d <= cluster_tol_nm:
-            clusters[best_c].append(idx)
-            centroids[best_c] = np.mean([sigs[k] for k in clusters[best_c]], axis=0)
-        else:
-            clusters.append([idx])
-            centroids.append(sig.copy())
-    order = sorted(range(len(clusters)), key=lambda c: (-len(clusters[c]), c))
-    ranked = [[items[k] for k in clusters[c]] for c in order]
+    distances = np.array([[_signature_distance(a, b, w) for b in sigs] for a in sigs])
+    remaining = list(range(len(items)))
+    ranked = []
+    while remaining:
+        def support(i):
+            members = [j for j in remaining if distances[i,j] <= cluster_tol_nm]
+            return (-len(members), sum(distances[i,j] for j in members), items[i][0], items[i][1].flight_id)
+        medoid = min(remaining, key=support)
+        members = [j for j in remaining if distances[medoid,j] <= cluster_tol_nm]
+        ranked.append([items[j] for j in members])
+        remaining = [j for j in remaining if j not in members]
     return ranked[:max_branches_per_stream], ranked[max_branches_per_stream:]
 
 
@@ -699,12 +643,108 @@ def _dedup_xyz(xyz: NDArray[np.float64]) -> NDArray[np.float64]:
     return q if len(q) >= 2 else p[[0, -1]]
 
 
+def _fit_cluster_branch(
+    entry_fix: str,
+    bid: str,
+    cl: list[StreamItem],
+    ci: int,
+    env: TmaEnvironment,
+    tg: TransitionGraph,
+    *,
+    join_stations: dict[tuple[str, str], float] | None,
+    rdp_eps_nm: float,
+    fit_rf: bool,
+    min_final_nm: float,
+    max_cas_kt: float,
+    max_dev_nm: float,
+    min_transition_support: float,
+    min_turn_support: float,
+) -> tuple[ChartBranch, str | None]:
+    """Fit one cluster's selected observed centerline into a ``ChartBranch`` and optional note."""
+    center_xyz = _dedup_xyz(np.asarray(cl[ci][1].xyz, dtype=float))
+    fit = _fit_centerline(
+        center_xyz,
+        env.grid,
+        tg,
+        branch_prefix=bid,
+        observed_join_nm=(join_stations or {}).get((cl[ci][0], cl[ci][1].flight_id)),
+        rdp_eps_nm=rdp_eps_nm,
+        fit_rf=fit_rf,
+        min_final_nm=min_final_nm,
+        max_cas_kt=max_cas_kt,
+        max_dev_nm=max_dev_nm,
+        min_transition_support=min_transition_support,
+        min_turn_support=min_turn_support,
+    )
+    note: str | None = None
+    if not fit.passed:
+        note = (
+            f"{bid}: fit below thresholds after retries (max_dev={fit.max_dev_nm:.2f} NM, "
+            f"edge_support={fit.transition_support:.2f}, "
+            f"turn_support={fit.turn_support:.2f})"
+        )
+    branch = ChartBranch(
+        branch_id=bid,
+        entry_fix=entry_fix,
+        nodes=fit.nodes,
+        support_count=len(cl),
+        wave_ids=tuple(sorted({wid for wid, _, _ in cl})),
+        median_delay_s=float(np.median([d for _, _, d in cl])),
+        alt_profile_ft=fit.alts,
+        transition_support=fit.transition_support,
+        max_dev_nm=fit.max_dev_nm,
+        turn_support=fit.turn_support,
+    )
+    return branch, note
+
+
+def _select_cluster_representatives(
+    clusters: list[list[StreamItem]],
+    all_items: list[StreamItem],
+    grid: Grid3D,
+    rho: Any,
+    alt_weight_nm_per_kft: float,
+    entry_capture_nm: float | None,
+) -> list[int]:
+    """Choose one observed representative per cluster by rho, then maximize entry coverage."""
+    selected = [_select_centerline(cl, grid, rho, alt_weight_nm_per_kft) for cl in clusters]
+    if entry_capture_nm is not None and clusters:
+        # Prefer an observed representative that covers previously stranded
+        # entries. Keep the density-selected route on ties. Every replacement
+        # strictly increases the union of entries captured by the fixed IFs.
+        entries = np.array([tr.xyz[0, :2] for _, tr, _ in all_items])
+        cover = [
+            np.linalg.norm(
+                entries[None, :, :] - np.array([tr.xyz[0, :2] for _, tr, _ in cl])[:, None, :],
+                axis=2,
+            )
+            <= entry_capture_nm
+            for cl in clusters
+        ]
+        changed = True
+        while changed:
+            changed = False
+            for i, members in enumerate(cover):
+                other = np.zeros(len(entries), dtype=bool)
+                for j, k in enumerate(selected):
+                    if j != i:
+                        other |= cover[j][k]
+                scores = (members | other).sum(axis=1)
+                k = int(scores.argmax())
+                if scores[k] > scores[selected[i]]:
+                    selected[i] = k
+                    changed = True
+    return selected
+
+
 def _build_branches(
     by_stream: dict[str, list[StreamItem]],
     env: TmaEnvironment,
     tg: TransitionGraph,
     rho: Any,
     *,
+    entry_capture_nm: float | None = None,
+    join_stations: dict[tuple[str, str], float] | None = None,
     cluster_tol_nm: float = 4.5,
     rdp_eps_nm: float = 1.8,
     fit_rf: bool = True,
@@ -733,15 +773,19 @@ def _build_branches(
                 f"{entry_fix}: {len(overflow)} cluster(s) / {n_fl} flight(s) unassigned "
                 f"(more than {max_branches_per_stream} clusters)"
             )
+        selected = _select_cluster_representatives(
+            kept, by_stream[entry_fix], env.grid, rho, w, entry_capture_nm
+        )
         for bi, cl in enumerate(kept):
             bid = f"{entry_fix}_B{bi}"
-            ci = _select_centerline(cl, env.grid, rho, w)
-            center_xyz = _dedup_xyz(np.asarray(cl[ci][1].xyz, dtype=float))
-            fit = _fit_centerline(
-                center_xyz,
-                env.grid,
+            br, note = _fit_cluster_branch(
+                entry_fix,
+                bid,
+                cl,
+                selected[bi],
+                env,
                 tg,
-                branch_prefix=bid,
+                join_stations=join_stations,
                 rdp_eps_nm=rdp_eps_nm,
                 fit_rf=fit_rf,
                 min_final_nm=min_final,
@@ -750,26 +794,9 @@ def _build_branches(
                 min_transition_support=min_transition_support,
                 min_turn_support=min_turn_support,
             )
-            if not fit.passed:
-                notes.append(
-                    f"{bid}: fit below thresholds after retries (max_dev={fit.max_dev_nm:.2f} NM, "
-                    f"edge_support={fit.transition_support:.2f}, "
-                    f"turn_support={fit.turn_support:.2f})"
-                )
-            branches.append(
-                ChartBranch(
-                    branch_id=bid,
-                    entry_fix=entry_fix,
-                    nodes=fit.nodes,
-                    support_count=len(cl),
-                    wave_ids=tuple(sorted({wid for wid, _, _ in cl})),
-                    median_delay_s=float(np.median([d for _, _, d in cl])),
-                    alt_profile_ft=fit.alts,
-                    transition_support=fit.transition_support,
-                    max_dev_nm=fit.max_dev_nm,
-                    turn_support=fit.turn_support,
-                )
-            )
+            if note is not None:
+                notes.append(note)
+            branches.append(br)
     return branches, unassigned, notes
 
 
@@ -896,6 +923,95 @@ def _prune_rare_branches(
     return chart, log
 
 
+def _enforce_branch_budget(
+    chart: ProcedureChart,
+    *,
+    max_branches_per_stream: int,
+    waves_by_id: dict[str, Any],
+    universe_wave_ids: list[str],
+    env: TmaEnvironment,
+    sim: StrangetideSimulator,
+    config: ChartSequencerConfig,
+    solve: Callable[..., Any],
+) -> tuple[ProcedureChart, list[PruningDecision], set[str]]:
+    """Trim streams exceeding ``max_branches_per_stream`` using replay completion, support, and cost.
+
+    Returns ``(trimmed_chart, budget_decisions, broken_branch_ids)`` where ``broken_branch_ids``
+    are branches whose removal reduced the count of chart-only feasible waves.
+    """
+    log: list[PruningDecision] = []
+    broken: set[str] = set()
+    baseline: dict[str, Any] = {
+        wid: solve(waves_by_id[wid], chart, env, sim, config=config) for wid in universe_wave_ids
+    }
+    for entry_fix in sorted({b.entry_fix for b in chart.branches}):
+        while len(chart.branches_for(entry_fix)) > max_branches_per_stream:
+            stream_branches = chart.branches_for(entry_fix)
+            base_ok = sum(1 for s in baseline.values() if s.chart_only_feasible)
+            best_key: tuple[int, int, float, str] | None = None
+            best_choice: tuple[
+                ChartBranch,
+                ProcedureChart,
+                dict[str, Any],
+                list[WaveReplayRecord],
+                float | None,
+                int,
+            ] | None = None
+            for br in stream_branches:
+                reduced = chart.without_branch(br.branch_id)
+                affected_ids = tuple(
+                    wid
+                    for wid in universe_wave_ids
+                    if baseline[wid].chart_only_feasible
+                    and br.branch_id in set(baseline[wid].assigned_branches.values())
+                )
+                cand_base = dict(baseline)
+                records: list[WaveReplayRecord] = []
+                cost_delta = 0.0
+                degs: list[float] = []
+                for wid in affected_ids:
+                    b_cost = float(baseline[wid].j_ops)
+                    s_red = solve(waves_by_id[wid], reduced, env, sim, config=config)
+                    cand_base[wid] = s_red
+                    r_ok = bool(s_red.chart_only_feasible)
+                    r_cost = float(s_red.j_ops) if r_ok else None
+                    records.append(WaveReplayRecord(wid, True, b_cost, r_ok, r_cost))
+                    if r_cost is not None:
+                        cost_delta += r_cost - b_cost
+                        degs.append((r_cost - b_cost) / max(1.0, b_cost))
+                n_ok = sum(1 for s in cand_base.values() if s.chart_only_feasible)
+                worst = max(degs) if degs else None
+                key = (-n_ok, br.support_count, cost_delta, br.branch_id)
+                if best_key is None or key < best_key:
+                    best_key = key
+                    best_choice = (br, reduced, cand_base, records, worst, n_ok)
+            assert best_choice is not None
+            br, reduced, cand_base, records, worst, n_ok = best_choice
+            if n_ok < base_ok:
+                broken.add(br.branch_id)
+            aff = tuple(r.wave_id for r in records)
+            reason = (
+                f"pruned (budget <= {max_branches_per_stream}): "
+                f"{n_ok}/{len(universe_wave_ids)} waves complete"
+                + (f"; worst ops cost change {worst * 100:+.1f}%" if worst is not None else "")
+            )
+            log.append(
+                PruningDecision(
+                    br.branch_id,
+                    br.entry_fix,
+                    br.support_count,
+                    aff,
+                    True,
+                    reason,
+                    tuple(records),
+                    worst,
+                )
+            )
+            chart = reduced
+            baseline = cand_base
+    return chart, log, broken
+
+
 def _with_geometry_violations(
     chart: ProcedureChart, env: TmaEnvironment, max_cas_kt: float
 ) -> ProcedureChart:
@@ -945,39 +1061,139 @@ def extract_chart(
             delay = max(0.0, tr.faf_time_s - noms[f.flight_id].t_nom_s)
             by_stream[f.entry_fix].append((wid, tr, delay))
 
-    branches, unassigned, notes = _build_branches(
-        by_stream,
-        env,
-        tg,
-        phase1.rho,
-        cluster_tol_nm=cluster_tol_nm,
-        rdp_eps_nm=rdp_eps_nm,
-        fit_rf=fit_rf,
-        max_branches_per_stream=max_branches_per_stream,
-        alt_weight_nm_per_kft=alt_weight_nm_per_kft,
-        max_cas_kt=max_cas_kt,
-        max_dev_nm=max_dev_nm,
-        min_transition_support=min_transition_support,
-        min_turn_support=min_turn_support,
-    )
+    from mountaincarve.chart.sequencer import ChartSequencerConfig, solve_wave_on_chart
+
+    cfg = prune_config or ChartSequencerConfig(turn_in_mode=turn_in_mode, beam_width=2, cps=2)
+    join_stations = {
+        (wid, fid): ch.join.s_join_nm
+        for wid in phase1.feasible_wave_ids
+        for fid, ch in getattr(phase1.solutions[wid], "chains", {}).items()
+    }
+    w = 1.5 * cluster_tol_nm if alt_weight_nm_per_kft is None else alt_weight_nm_per_kft
+    min_final = max(PROTO_MIN_FINAL_NM, env.faf_gate.min_stabilized_nm)
+    capture_nm = getattr(cfg, "entry_capture_nm", None)
+
+    kept_by_stream: dict[str, list[list[StreamItem]]] = {}
+    overflow_by_stream: dict[str, list[list[StreamItem]]] = {}
+    branches: list[ChartBranch] = []
+    fit_notes: dict[str, str] = {}
+    branch_clusters: dict[str, list[StreamItem]] = {}
+    unassigned: list[UnassignedFlight] = []
+    unassigned_notes: list[str] = []
+
+    for entry_fix in sorted(by_stream):
+        kept, overflow = _cluster_stream_with_overflow(
+            by_stream[entry_fix], cluster_tol_nm, max_branches_per_stream, w
+        )
+        kept_by_stream[entry_fix] = kept
+        overflow_by_stream[entry_fix] = overflow
+        for cl in overflow:
+            unassigned.extend(UnassignedFlight(wid, tr.flight_id, entry_fix) for wid, tr, _ in cl)
+        if overflow:
+            n_fl = sum(len(c) for c in overflow)
+            unassigned_notes.append(
+                f"{entry_fix}: {len(overflow)} cluster(s) / {n_fl} flight(s) unassigned "
+                f"(more than {max_branches_per_stream} clusters)"
+            )
+        selected = _select_cluster_representatives(
+            kept, by_stream[entry_fix], env.grid, phase1.rho, w, capture_nm
+        )
+        for bi, cl in enumerate(kept):
+            bid = f"{entry_fix}_B{bi}"
+            br, note = _fit_cluster_branch(
+                entry_fix,
+                bid,
+                cl,
+                selected[bi],
+                env,
+                tg,
+                join_stations=join_stations,
+                rdp_eps_nm=rdp_eps_nm,
+                fit_rf=fit_rf,
+                min_final_nm=min_final,
+                max_cas_kt=max_cas_kt,
+                max_dev_nm=max_dev_nm,
+                min_transition_support=min_transition_support,
+                min_turn_support=min_turn_support,
+            )
+            if note is not None:
+                fit_notes[bid] = note
+            branch_clusters[bid] = cl
+            branches.append(br)
+
     chart = ProcedureChart(
         name=name,
         branches=tuple(branches),
         transition_graph=tg,
         unassigned=tuple(unassigned),
-        validation=tuple(notes),
+        validation=tuple(unassigned_notes + [fit_notes[b.branch_id] for b in branches if b.branch_id in fit_notes]),
     )
 
     if not replay_prune or not branches:
         return _with_geometry_violations(chart, env, max_cas_kt)
 
-    from mountaincarve.chart.sequencer import ChartSequencerConfig, solve_wave_on_chart
+    universe_wave_ids = [wid for wid in phase1.feasible_wave_ids if wid in waves_by_id]
+    promoted_overflow = False
+    if any(overflow_by_stream.values()) and universe_wave_ids:
+        base_sols = {
+            wid: solve_wave_on_chart(waves_by_id[wid], chart, env, sim, config=cfg)
+            for wid in universe_wave_ids
+        }
+        failed_wids = [wid for wid, s in base_sols.items() if not s.chart_only_feasible]
+        if failed_wids:
+            extra_branches: list[ChartBranch] = []
+            extra_notes: dict[str, str] = {}
+            extra_clusters: dict[str, list[StreamItem]] = {}
+            for entry_fix in sorted(overflow_by_stream):
+                overflow = overflow_by_stream[entry_fix]
+                if not overflow:
+                    continue
+                offset = len(kept_by_stream[entry_fix])
+                selected = _select_cluster_representatives(
+                    overflow, by_stream[entry_fix], env.grid, phase1.rho, w, capture_nm
+                )
+                for oi, cl in enumerate(overflow):
+                    bid = f"{entry_fix}_B{offset + oi}"
+                    br, note = _fit_cluster_branch(
+                        entry_fix,
+                        bid,
+                        cl,
+                        selected[oi],
+                        env,
+                        tg,
+                        join_stations=join_stations,
+                        rdp_eps_nm=rdp_eps_nm,
+                        fit_rf=fit_rf,
+                        min_final_nm=min_final,
+                        max_cas_kt=max_cas_kt,
+                        max_dev_nm=max_dev_nm,
+                        min_transition_support=min_transition_support,
+                        min_turn_support=min_turn_support,
+                    )
+                    if note is not None:
+                        extra_notes[bid] = note
+                    extra_clusters[bid] = cl
+                    extra_branches.append(br)
+            expanded = ProcedureChart(
+                name=name,
+                branches=chart.branches + tuple(extra_branches),
+                transition_graph=tg,
+            )
+            recovered = sum(
+                1
+                for wid in failed_wids
+                if solve_wave_on_chart(waves_by_id[wid], expanded, env, sim, config=cfg).chart_only_feasible
+            )
+            if recovered > 0:
+                chart = expanded
+                fit_notes.update(extra_notes)
+                branch_clusters.update(extra_clusters)
+                promoted_overflow = True
 
-    cfg = prune_config or ChartSequencerConfig(turn_in_mode=turn_in_mode, beam_width=2, cps=2)
     chart, log = _prune_rare_branches(
         chart,
         waves_by_id=waves_by_id,
-        universe_wave_ids=[w for w in phase1.feasible_wave_ids if w in waves_by_id],
+        universe_wave_ids=universe_wave_ids,
         stream_totals={fix: len(items) for fix, items in by_stream.items()},
         env=env,
         sim=sim,
@@ -986,12 +1202,49 @@ def extract_chart(
         rare_frac=rare_frac,
         max_degradation_frac=max_degradation_frac,
     )
+
+    broken_ids: set[str] = set()
+    if any(len(chart.branches_for(fix)) > max_branches_per_stream for fix in by_stream):
+        chart, budget_log, broken_ids = _enforce_branch_budget(
+            chart,
+            max_branches_per_stream=max_branches_per_stream,
+            waves_by_id=waves_by_id,
+            universe_wave_ids=universe_wave_ids,
+            env=env,
+            sim=sim,
+            config=cfg,
+            solve=solve_wave_on_chart,
+        )
+        log.extend(budget_log)
+
+    final_unassigned: list[UnassignedFlight] = []
+    if not promoted_overflow:
+        final_unassigned.extend(unassigned)
+    for bid in sorted(broken_ids):
+        for wid, tr, _ in branch_clusters.get(bid, ()):
+            fix = bid.rsplit("_B", 1)[0]
+            final_unassigned.append(UnassignedFlight(wid, tr.flight_id, fix))
+
+    final_notes: list[str] = []
+    if final_unassigned:
+        by_fix_un: dict[str, list[UnassignedFlight]] = defaultdict(list)
+        for u in final_unassigned:
+            by_fix_un[u.entry_fix].append(u)
+        for fix in sorted(by_fix_un):
+            final_notes.append(
+                f"{fix}: {len(by_fix_un[fix])} flight(s) unassigned "
+                f"(exceeded {max_branches_per_stream} branches/stream)"
+            )
+    for b in chart.branches:
+        if b.branch_id in fit_notes:
+            final_notes.append(fit_notes[b.branch_id])
+
     pruned = ProcedureChart(
         name=chart.name,
         branches=chart.branches,
         transition_graph=tg,
         pruning_log=tuple(log),
-        unassigned=chart.unassigned,
-        validation=chart.validation,
+        unassigned=tuple(final_unassigned),
+        validation=tuple(final_notes),
     )
     return _with_geometry_violations(pruned, env, max_cas_kt)

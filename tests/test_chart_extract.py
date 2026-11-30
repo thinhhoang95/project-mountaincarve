@@ -10,7 +10,6 @@ import pytest
 
 from mountaincarve.chart import extract as ex
 from mountaincarve.chart.extract import (
-    PROTO_JOIN_LEAD_NM,
     ChartBranch,
     ProcedureChart,
     TransitionGraph,
@@ -206,9 +205,11 @@ def test_join_position_intercept_angle_and_min_legs():
     names = [n.ident for n in nodes]
     assert names[-2:] == ["JOIN", "FAF"]
     join = nodes[-2]
-    assert join.x_nm == pytest.approx(-(4.0 + PROTO_JOIN_LEAD_NM))
+    assert join.x_nm == pytest.approx(-4.0)
+    assert join.kind == "RF" and join.center_x_nm == pytest.approx(join.x_nm)
+    assert join.center_y_nm == pytest.approx(join.radius_nm if join.turn_left else -join.radius_nm)
     pts = [(n.x_nm, n.y_nm) for n in nodes]
-    assert _turn_deg(pts[-3], pts[-2], pts[-1]) <= 30.0 + 1e-6
+    assert join.y_nm == 0.0 and pts[-1] == (0.0, 0.0)
     legs = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:], strict=False)]
     assert min(legs[:-1]) >= ex.PROTO_MIN_LEG_NM - 1e-6
 
@@ -373,3 +374,87 @@ def test_extract_chart_reports_validator_violations(monkeypatch):
     chart = ex.extract_chart(p1, ENV, sim, replay_prune=False, max_cas_kt=250.0)
     assert "min_leg: X_B0: too short" in chart.validation
     assert seen["max_cas_kt"] == 250.0
+
+
+def test_overflow_promotion_recovers_failed_wave_within_budget(monkeypatch):
+    import mountaincarve.chart.sequencer as seq
+
+    # 3 distinct clusters with max_branches_per_stream=2:
+    # X_B0 (sup=3), X_B1 (sup=2), overflow X_B2 (sup=1).
+    # Wave W1 fails unless X_B2 is present; X_B1 is redundant once X_B2 is present.
+    trajs = [
+        traj("f0", flow(y0=15.0)),
+        traj("f1", flow(y0=15.0)),
+        traj("f2", flow(y0=15.0)),
+        traj("f3", flow(y0=-15.0)),
+        traj("f4", flow(y0=-15.0)),
+        traj("f5", flow(y0=30.0)),
+    ]
+    w0 = SimpleNamespace(
+        wave_id="W0",
+        flights=[SimpleNamespace(flight_id=f"f{i}", entry_fix="X") for i in range(5)],
+    )
+    w1 = SimpleNamespace(
+        wave_id="W1",
+        flights=[SimpleNamespace(flight_id="f5", entry_fix="X")],
+    )
+    p1 = SimpleNamespace(
+        waves=(w0, w1),
+        feasible_wave_ids=("W0", "W1"),
+        solutions={
+            "W0": SimpleNamespace(trajectories={f"f{i}": trajs[i] for i in range(5)}),
+            "W1": SimpleNamespace(trajectories={"f5": trajs[5]}),
+        },
+        rho=GRID.zeros(),
+    )
+    sim = SimpleNamespace(
+        get_wave_nominals=lambda w: {f.flight_id: SimpleNamespace(t_nom_s=0.0) for f in w.flights}
+    )
+
+    def fake_solve(w, chart, env, sim, config=None):
+        ids = {b.branch_id for b in chart.branches}
+        if w.wave_id == "W0":
+            return _sol(ok="X_B0" in ids, cost=10.0, assigned={"f0": "X_B0"})
+        return _sol(ok="X_B2" in ids, cost=10.0, assigned={"f5": "X_B2"})
+
+    monkeypatch.setattr(seq, "solve_wave_on_chart", fake_solve)
+    chart = ex.extract_chart(
+        p1, ENV, sim, max_branches_per_stream=2, rare_frac=0.4, replay_prune=True
+    )
+    assert {b.branch_id for b in chart.branches} == {"X_B0", "X_B2"}
+    assert len(chart.branches) <= 2
+    assert not chart.unassigned
+
+
+def test_enforce_branch_budget_preserves_wave_completion_and_support():
+    nodes = _chart().branches[0].nodes
+    chart = ProcedureChart(
+        "c",
+        (
+            ChartBranch("X_B0", "X", nodes, support_count=10, wave_ids=("W0",)),
+            ChartBranch("X_B1", "X", nodes, support_count=4, wave_ids=("W0",)),
+            ChartBranch("X_B2", "X", nodes, support_count=1, wave_ids=("W1",)),
+        ),
+    )
+    waves = {"W0": SimpleNamespace(wave_id="W0"), "W1": SimpleNamespace(wave_id="W1")}
+
+    def solve(w, c, *a, **k):
+        ids = {b.branch_id for b in c.branches}
+        if w.wave_id == "W0":
+            return _sol(ok="X_B0" in ids, cost=10.0, assigned={"f0": "X_B0"})
+        return _sol(ok="X_B2" in ids, cost=10.0, assigned={"f1": "X_B2"})
+
+    trimmed, log, broken = ex._enforce_branch_budget(
+        chart,
+        max_branches_per_stream=2,
+        waves_by_id=waves,
+        universe_wave_ids=["W0", "W1"],
+        env=None,
+        sim=None,
+        config=SimpleNamespace(),
+        solve=solve,
+    )
+    assert {b.branch_id for b in trimmed.branches} == {"X_B0", "X_B2"}
+    assert not broken
+    assert len(log) == 1 and log[0].branch_id == "X_B1" and log[0].pruned
+

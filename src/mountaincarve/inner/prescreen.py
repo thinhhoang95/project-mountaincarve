@@ -51,7 +51,8 @@ class PrescreenResult:
 
 
 def _analytic_xyz(
-    geom: EditGeometry, entry_alt_ft: float, target_faf_alt_ft: float
+    geom: EditGeometry, entry_alt_ft: float, target_faf_alt_ft: float,
+    profile: NominalProfile | None = None,
 ) -> NDArray[np.float64]:
     xy = geom.polyline_xy
     if len(xy) < 2:
@@ -59,8 +60,14 @@ def _analytic_xyz(
     seg = np.diff(xy, axis=0)
     cum = np.r_[0.0, np.cumsum(np.hypot(seg[:, 0], seg[:, 1]))]
     total = max(cum[-1], 1e-6)
-    frac = cum / total
-    z = entry_alt_ft + frac * (target_faf_alt_ft - entry_alt_ft)
+    if profile is not None:
+        # A single long TF can span level flight and the entire descent. Evaluate
+        # altitude inside it before integrating occupancy or testing a keep-out.
+        stations = np.union1d(cum, np.arange(0.0, total, 0.25))
+        xy = np.column_stack([np.interp(stations, cum, xy[:, axis]) for axis in (0, 1)])
+        z = np.interp(total - stations, profile.d_nm, profile.z_ft)
+    else:
+        z = entry_alt_ft + (cum / total) * (target_faf_alt_ft - entry_alt_ft)
     return np.column_stack([xy[:, 0], xy[:, 1], z])
 
 
@@ -77,6 +84,8 @@ class NominalProfile:
     ttg_s: NDArray[np.float64]  # time to the FAF, ascending with ``d_nm``
     gs_far_nm_s: float  # ground speed over the farthest ~8 NM (used to extrapolate)
 
+    z_ft: NDArray[np.float64]
+
     def time_to_go_s(self, dist_nm: float) -> float:
         if dist_nm <= self.d_nm[-1]:
             return float(np.interp(dist_nm, self.d_nm, self.ttg_s))
@@ -86,7 +95,7 @@ class NominalProfile:
 def nominal_profile(nom_info: NominalFlightInfo) -> NominalProfile | None:
     """Build the time-to-go profile from the cached nominal trajectory (None if unusable)."""
     tr = nom_info.nominal_traj
-    if not tr.strangetide_feasible or len(tr.t_s) < _MIN_PROFILE_SAMPLES:
+    if not math.isfinite(nom_info.t_nom_s) or not tr.strangetide_feasible or len(tr.t_s) < _MIN_PROFILE_SAMPLES:
         return None
     seg = np.hypot(np.diff(tr.xyz[:, 0]), np.diff(tr.xyz[:, 1]))
     d = float(np.sum(seg)) - np.r_[0.0, np.cumsum(seg)]
@@ -100,7 +109,7 @@ def nominal_profile(nom_info: NominalFlightInfo) -> NominalProfile | None:
     span_t = float(ttg[far].max() - ttg[far].min())
     span_d = float(d[far].max() - d[far].min())
     gs_far = span_d / span_t if span_t > 1.0 and span_d > 0.5 else d[-1] / ttg[-1]
-    return NominalProfile(d_nm=d, ttg_s=ttg, gs_far_nm_s=max(0.04, gs_far))
+    return NominalProfile(d_nm=d, ttg_s=ttg, gs_far_nm_s=max(0.04, gs_far), z_ft=tr.xyz[::-1, 2][keep])
 
 
 def estimate_faf_time_s(
@@ -121,7 +130,21 @@ def estimate_faf_time_s(
     prof = profile if profile is not None else nominal_profile(nom_info)
     length = geom.total_length_nm * CORNER_FACTOR
     if prof is not None:
-        return flight.entry_time_s + prof.time_to_go_s(length)
+        base_time = prof.time_to_go_s(length)
+        if nom_info.timing_samples:
+            # Interpolate the duration residual separately at each measured CAS.
+            # On a short route the nominal can descend immediately, whereas a
+            # longer route at the same CAS includes a level segment and deceleration.
+            by_cas = {}
+            for cas, dist, transit in nom_info.timing_samples:
+                by_cas.setdefault(cas, []).append((dist, transit - prof.time_to_go_s(dist)))
+            speeds = sorted(by_cas)
+            residuals = []
+            for cas in speeds:
+                dist, residual = zip(*sorted(by_cas[cas]), strict=True)
+                residuals.append(np.interp(length, dist, residual))
+            base_time += float(np.interp(geom.target_cas_kt, speeds, residuals))
+        return flight.entry_time_s + base_time
     nom_dur = max(60.0, nom_info.t_nom_s - flight.entry_time_s)
     return flight.entry_time_s + length / max(0.04, nom_length_nm / nom_dur)
 
@@ -135,6 +158,7 @@ def prescreen_candidates(
     weights: NDArray[np.float64] | None = None,
     *,
     eta_tol_s: float = 25.0,
+    structural_cost_scale: float = 1.0,
     t_floor_s: float | None = None,
     allow_earlier_than_slot: bool | None = None,
 ) -> tuple[list[PrescreenResult], list[PrescreenResult]]:
@@ -178,7 +202,7 @@ def prescreen_candidates(
             )
             continue
 
-        xyz = _analytic_xyz(geom, flight.entry_alt_ft, target_faf_alt)
+        xyz = _analytic_xyz(geom, flight.entry_alt_ft, target_faf_alt, profile)
         kz_hit = any(kz.violated_by(xyz) for kz in env.keep_outs)
         est_t = estimate_faf_time_s(flight, geom, nom_info, nom_len, profile)
         eta_err = est_t - t_slot_s
@@ -186,7 +210,7 @@ def prescreen_candidates(
         # Approximate fuel proportional to path length + nominal fuel
         est_fuel = max(20.0, nom_info.nominal_traj.fuel_kg) * (geom.total_length_nm / nom_len)
         est_delay = max(0.0, est_t - nom_info.t_nom_s)
-        est_ops = cw.w_fuel * est_fuel + cw.w_delay * est_delay + cw.w_tok * ch.n_tokens
+        est_ops = cw.w_fuel * est_fuel + cw.w_delay * est_delay + cw.w_tok * (ch.n_tactical + structural_cost_scale * ch.n_structural)
 
         grid_cost = float(np.vdot(weights, env.grid.occupancy(xyz))) if has_weights else 0.0
         # Earlier than the slot is fine (less delay); only lateness is penalized for ranking

@@ -9,7 +9,7 @@ import pytest
 
 from mountaincarve.adsb.waves import make_kdfw_18r_env
 from mountaincarve.env import ArrivalFlight, Trajectory4D, WindSpec
-from mountaincarve.inner.grammar import Arc, EditChain, Speed, StabilizedJoin, Vector
+from mountaincarve.inner.grammar import Arc, Dogleg, EditChain, Speed, StabilizedJoin, Vector
 from mountaincarve.inner.simulator import (
     EditGeometry,
     StrangetideSimulator,
@@ -161,15 +161,39 @@ def test_arc_start_recorded_and_geometry_type() -> None:
     assert geom.valid and geom.token_start_s == (pytest.approx(40.0),)
 
 
+def test_tactical_vector_starts_on_structural_route_and_keeps_next_offset() -> None:
+    from mountaincarve.inner.simulator import min_turn_radius_nm
+
+    offsets = (Dogleg(0.7, 9.0),)
+    shaped = build_edit_geometry(NW, EditChain(structural=offsets), ENV.faf_gate)
+    tactical = Vector(100.0, 20.0, 4.0)
+    mixed = build_edit_geometry(NW, EditChain((tactical,), structural=offsets), ENV.faf_gate)
+    assert shaped.valid and mixed.valid
+    xy = shaped.polyline_xy
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))]
+    station = 100.0 * NW.entry_cas_kt * 1.12 / 3600
+    i = next(i for i, n in enumerate(mixed.nodes) if n.ident == "VEC0")
+    start, end = mixed.nodes[i-1:i+1]
+    expected = [np.interp(station, s, xy[:, j]) for j in (0, 1)]
+    np.testing.assert_allclose([start.x_nm, start.y_nm], expected, atol=0.01)
+    assert math.dist((start.x_nm, start.y_nm), (end.x_nm, end.y_nm)) == pytest.approx(4)
+    assert any(n.ident == "D0" for n in mixed.nodes[i+1:])
+    for n in mixed.nodes:
+        if n.kind == "RF":
+            assert n.radius_nm >= min_turn_radius_nm(NW.entry_cas_kt, NW.entry_alt_ft)
+
+
 # --- C01 support: JOIN lead margin ------------------------------------------------------------
 
 
 @pytest.mark.parametrize("ang", [20, 30])
-def test_join_node_placed_upstream_by_lead(ang: int) -> None:
+def test_join_is_tangent_and_ends_at_requested_final(ang: int) -> None:
     geom = build_edit_geometry(NW, EditChain(join=StabilizedJoin(4.0, ang)), ENV.faf_gate)
-    join = next(n for n in geom.nodes if n.ident == "JOIN")
-    assert geom.join_lead_nm > 0.3
-    assert join.x_nm == pytest.approx(-(4.0 + geom.join_lead_nm))
+    join = geom.nodes[-2]
+    assert join.ident == "JOIN" and join.kind == "RF"
+    assert (join.x_nm, join.y_nm) == pytest.approx((-4.0, 0.0))
+    assert join.center_x_nm == pytest.approx(join.x_nm)
+    assert join.center_y_nm == pytest.approx(join.radius_nm if join.turn_left else -join.radius_nm)
 
 
 @pytest.mark.strangetide

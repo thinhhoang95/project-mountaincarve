@@ -244,6 +244,22 @@ def test_h01_beam_candidate_must_land_after_scheduled_leaders(monkeypatch) -> No
     assert sol.chains["B"] == c_late
 
 
+def test_feasible_wave_incumbent_survives_greedy_pruning(monkeypatch) -> None:
+    early, late = _chain(0), _chain(1)
+    sim = _two_flight_sim({late: (1100.0, 100.0, PATH_B)})
+    # The cheaper A delays B beyond every verified B candidate. Beam width one
+    # drops the complete incumbent's prefix.
+    cheap = _chain(2)
+    sim.table["A", early] = _scripted_traj("A", PATH_A, 1000, 5000, 800)
+    sim.table["A", cheap] = _scripted_traj("A", PATH_A, 1080, 5000, 1)
+    _patch_candidates(monkeypatch, lambda fid, k: [cheap, early] if fid == "A" else [late])
+    cfg = SequencerConfig(cps=0, beam_width=1, disable_prescreen=True, run_1opt=False)
+    inc = {"A": early, "B": late}
+    assert not solve_wave(_wave("A", "B"), ENV, sim, config=cfg).feasible
+    sol = solve_wave(_wave("A", "B"), ENV, sim, config=cfg, incumbent_chains=inc)
+    assert sol.feasible and sol.chains == inc
+
+
 def test_h01_one_opt_cannot_cross_neighbours(monkeypatch) -> None:
     c_beam, c_cross = _chain(1), _chain(2)
     sim = _two_flight_sim({c_beam: (1100.0, 100.0, PATH_B), c_cross: (850.0, 100.0, PATH_B)})

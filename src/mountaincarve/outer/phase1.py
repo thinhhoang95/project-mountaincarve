@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from mountaincarve.env import ArrivalWave, TmaEnvironment, flight_ops_cost
-from mountaincarve.inner.grammar import EditChain
+from mountaincarve.inner.grammar import MAX_OFFSET_NM, EditChain
 from mountaincarve.inner.sequencer import SequencerConfig, WaveSolution, solve_wave
 from mountaincarve.inner.simulator import StrangetideSimulator
 from mountaincarve.outer.motifs import MotifArchive
@@ -151,6 +151,113 @@ def _widened(base: SequencerConfig, cfg: Phase1Config, seed: int) -> SequencerCo
     )
 
 
+def _solution_key(sol: WaveSolution) -> tuple[tuple[str, ...], tuple[tuple[str, EditChain], ...]]:
+    """Canonical deduplication key for a complete feasible wave solution."""
+    return (sol.sequence_order, tuple(sorted(sol.chains.items())))
+
+
+def _archive_add(
+    archive: dict[str, list[WaveSolution]],
+    sol: WaveSolution,
+    *,
+    max_size: int,
+    keep_key: tuple[tuple[str, ...], tuple[tuple[str, EditChain], ...]] | None = None,
+) -> None:
+    """Record a complete feasible wave solution in the per-wave archive (bounded, deduplicated)."""
+    if not sol.feasible or max_size <= 0:
+        return
+    bucket = archive.setdefault(sol.wave_id, [])
+    key = _solution_key(sol)
+    for i, existing in enumerate(bucket):
+        if _solution_key(existing) == key:
+            if sol.j_ops < existing.j_ops - 1e-9:
+                bucket[i] = sol
+            return
+    bucket.append(sol)
+    if len(bucket) > max_size:
+        # Preserve the lowest-j_ops half and most-recent half (plus any protected incumbent).
+        n_cheap = max(1, max_size // 2)
+        cheap_idx = set(sorted(range(len(bucket)), key=lambda i: bucket[i].j_ops)[:n_cheap])
+        keep_idx = set(cheap_idx)
+        for i in range(len(bucket) - 1, -1, -1):
+            if keep_key is not None and _solution_key(bucket[i]) == keep_key:
+                keep_idx.add(i)
+        for i in range(len(bucket) - 1, -1, -1):
+            if len(keep_idx) >= max_size:
+                break
+            keep_idx.add(i)
+        # Trim if keep_key pushed us 1 over max_size
+        while len(keep_idx) > max_size:
+            drop = max(
+                (i for i in keep_idx if keep_key is None or _solution_key(bucket[i]) != keep_key),
+                key=lambda i: bucket[i].j_ops,
+            )
+            keep_idx.remove(drop)
+        archive[sol.wave_id] = [bucket[i] for i in sorted(keep_idx)]
+
+
+def exact_objective_pass(
+    mm_waves: Sequence[ArrivalWave],
+    accepted: dict[str, WaveSolution],
+    wave_archive: dict[str, list[WaveSolution]],
+    final_params: PenaltyParams,
+    final_smoother: GaussianSmoother | None,
+    *,
+    max_passes: int = 4,
+    tol: float = 1e-9,
+) -> tuple[NDArray[np.float64], int, list[str]]:
+    """Sequential coordinate descent over archived feasible solutions against the exact objective.
+
+    Each accepted replacement updates ``accepted[wid]`` and mean occupancy ``rho`` immediately,
+    strictly decreasing ``mean(j_ops) + penalty_value(rho, final_params, final_smoother)``.
+    Returns ``(rho, n_updates, updated_wave_ids)``.
+    """
+    n = len(mm_waves)
+    if n == 0:
+        raise ValueError("mm_waves must be non-empty")
+    rho = sum(accepted[w.wave_id].drho for w in mm_waves) / n
+    sum_j = float(sum(accepted[w.wave_id].j_ops for w in mm_waves))
+    cur_obj = sum_j / n + penalty_value(rho, final_params, final_smoother)
+    total_updates = 0
+    updated_wids: list[str] = []
+
+    for _ in range(max_passes):
+        pass_updates = 0
+        for wave in mm_waves:
+            wid = wave.wave_id
+            cands = wave_archive.get(wid)
+            if not cands or len(cands) <= 1:
+                continue
+            inc = accepted[wid]
+            inc_key = _solution_key(inc)
+            best_cand: WaveSolution | None = None
+            best_rho: NDArray[np.float64] | None = None
+            best_obj = cur_obj
+            for cand in cands:
+                if not cand.feasible or _solution_key(cand) == inc_key:
+                    continue
+                cand_rho = np.maximum(0.0, rho + (cand.drho - inc.drho) / n)
+                cand_obj = (sum_j + cand.j_ops - inc.j_ops) / n + penalty_value(
+                    cand_rho, final_params, final_smoother
+                )
+                if cand_obj < best_obj - tol:
+                    best_obj = cand_obj
+                    best_cand = cand
+                    best_rho = cand_rho
+            if best_cand is not None and best_rho is not None:
+                accepted[wid] = best_cand
+                rho = best_rho
+                sum_j += best_cand.j_ops - inc.j_ops
+                cur_obj = best_obj
+                pass_updates += 1
+                total_updates += 1
+                if wid not in updated_wids:
+                    updated_wids.append(wid)
+        if pass_updates == 0:
+            break
+    return rho, total_updates, updated_wids
+
+
 def run_phase1(
     waves: Sequence[ArrivalWave],
     env: TmaEnvironment,
@@ -173,8 +280,10 @@ def run_phase1(
     archive = MotifArchive(max_per_bucket=cfg.motif_max_per_bucket, decay=cfg.motif_decay)
 
     rho = env.grid.zeros()
-    best: dict[str, WaveSolution] = {}  # lowest-j_ops feasible solution per wave (MM initializer)
+    best: dict[str, WaveSolution] = {}  # active feasible solution under the most recent prices
     last_attempt: dict[str, WaveSolution] = {}  # most recent solve (reporting for excluded waves)
+    wave_archive: dict[str, list[WaveSolution]] = {}  # bounded feasible solution archive per wave
+    waves_by_id = {w.wave_id: w for w in wave_list}
     history: list[IterationRecord] = []
 
     # ------------------------------------------------------------------
@@ -189,12 +298,8 @@ def run_phase1(
             else None
         )
         p_step = PenaltyParams(lam=step.lam, alpha=step.alpha, eps=step.eps)
-        if step.lam > 0.0:
-            rho_tilde = smoother(rho) if smoother is not None else rho
-            w_k = step.lam * step.alpha * (rho_tilde + step.eps) ** (step.alpha - 1.0)
-        else:
-            w_k = env.grid.zeros()
-
+        w_k = mm_weights(rho, p_step, smoother) if step.lam else env.grid.zeros()
+        trust = env.grid.cell_nm + step.trust_fraction * (MAX_OFFSET_NM - env.grid.cell_nm)
         batch = _stratified_batch(wave_list, step.batch_size)
         obs.on_iteration_start(
             step.iteration,
@@ -206,17 +311,21 @@ def run_phase1(
                 "sigma_nm": step.sigma_nm,
                 "eta": step.eta,
                 "batch_size": step.batch_size,
+                "w_tok_struct": env.cost_weights.w_tok * step.structural_cost_scale,
+                "trust_nm": trust,
             },
             w_k,
             [w.wave_id for w in batch],
         )
         feas_sols: list[WaveSolution] = []
+        n_updates = 0
         n_infeas = 0
         n_failed_retained = 0
         recs: list[_MotifRec] = []
         for wave in batch:
             sc = replace(
-                base_seq, seed=_wave_seed(base_seq.seed, 0, step.iteration, widx_of[wave.wave_id])
+                base_seq, seed=_wave_seed(base_seq.seed, 0, step.iteration, widx_of[wave.wave_id]),
+                structural_cost_scale=step.structural_cost_scale, trust_nm=trust
             )
             inc = best.get(wave.wave_id)
             sol = solve_wave(
@@ -229,22 +338,29 @@ def run_phase1(
                 incumbent_chains=inc.chains if inc is not None else None,
             )
             last_attempt[wave.wave_id] = sol
-            obs.on_wave_solved(
-                step.iteration,
-                step.stage,
-                wave,
-                sol,
-                accepted=sol.feasible and (inc is None or sol.j_ops < inc.j_ops),
-            )
-            if sol.feasible:
-                feas_sols.append(sol)
-                if inc is None or sol.j_ops < inc.j_ops:
-                    best[wave.wave_id] = sol
+            def active_cost(candidate: WaveSolution) -> float:
+                adjustment = ((step.structural_cost_scale - 1) * env.cost_weights.w_tok
+                              * sum(c.n_structural for c in candidate.chains.values()))
+                return candidate.j_ops + adjustment + float(np.vdot(w_k, candidate.drho))
+
+            take = sol.feasible and (inc is None or active_cost(sol) < active_cost(inc) - 1e-9)
+            obs.on_wave_solved(step.iteration, step.stage, wave, sol, accepted=take)
+            if take:
+                best[wave.wave_id] = sol
+                n_updates += 1
                 recs.extend(_motif_records(wave, sol, sim, env))
-            else:
+            if sol.feasible:
+                _archive_add(
+                    wave_archive,
+                    sol,
+                    max_size=cfg.wave_archive_size,
+                    keep_key=_solution_key(best[wave.wave_id]) if wave.wave_id in best else None,
+                )
+            if not sol.feasible:
                 n_infeas += 1
-                if inc is not None:
-                    n_failed_retained += 1
+                n_failed_retained += int(inc is not None)
+            if wave.wave_id in best:
+                feas_sols.append(best[wave.wave_id])
 
         # Every wave in the batch saw the same archive snapshot; apply after the batch.
         _apply_motifs(archive, recs, step.iteration)
@@ -272,9 +388,9 @@ def run_phase1(
                 iteration=step.iteration,
                 stage=step.stage,
                 n_waves_eval=len(batch),
-                n_feasible=len(feas_sols),
+                n_feasible=len(batch)-n_infeas,
                 n_infeasible=n_infeas,
-                n_accepted_updates=len(feas_sols),
+                n_accepted_updates=n_updates,
                 mean_j_ops=mean_j,
                 penalty=pen,
                 total_objective=mean_j + pen if math.isfinite(mean_j) else math.inf,
@@ -320,6 +436,7 @@ def run_phase1(
             obs.on_wave_solved(n_explore, f"retry_{phase}", wave, sol, accepted=sol.feasible)
             if sol.feasible:
                 best[wave.wave_id] = sol
+                _archive_add(wave_archive, sol, max_size=cfg.wave_archive_size)
                 recs.extend(_motif_records(wave, sol, sim, env))
         _apply_motifs(archive, recs, n_explore)
     archive.prune(current_iter=n_explore, max_stale_iters=cfg.motif_max_stale_iters)
@@ -356,6 +473,8 @@ def run_phase1(
                     "alpha": final_params.alpha,
                     "eps": final_params.eps,
                     "sigma_nm": cfg.mm_sigma_nm,
+                    "w_tok_struct": env.cost_weights.w_tok,
+                    "trust_nm": env.grid.cell_nm,
                     "batch_size": len(mm_waves),
                 },
                 w_k,
@@ -365,7 +484,7 @@ def run_phase1(
             for wave in mm_waves:
                 inc = accepted[wave.wave_id]
                 sc = replace(
-                    base_seq,
+                    base_seq, trust_nm=env.grid.cell_nm, structural_cost_scale=1.0,
                     seed=_wave_seed(base_seq.seed, 3, iter_idx + 1, widx_of[wave.wave_id]),
                 )
                 cand = solve_wave(
@@ -379,6 +498,13 @@ def run_phase1(
                 )
                 if not cand.feasible:
                     n_failed += 1
+                else:
+                    _archive_add(
+                        wave_archive,
+                        cand,
+                        max_size=cfg.wave_archive_size,
+                        keep_key=_solution_key(inc),
+                    )
                 n_before = n_updates
                 if mm_accept(cand.feasible, cand.j_ops, cand.drho, inc.j_ops, inc.drho, w_k):
                     # Accept only if strictly improving; prefer incumbent on exact tie
@@ -390,11 +516,20 @@ def run_phase1(
                         recs.extend(_motif_records(wave, cand, sim, env))
                 obs.on_wave_solved(iter_idx, "mm", wave, cand, accepted=n_updates > n_before)
 
+            if cfg.wave_archive_size > 0:
+                rho_next, n_exact, exact_wids = exact_objective_pass(
+                    mm_waves, accepted, wave_archive, final_params, final_smoother
+                )
+                n_updates += n_exact
+                for wid in exact_wids:
+                    recs.extend(_motif_records(waves_by_id[wid], accepted[wid], sim, env))
+            else:
+                rho_next = sum(accepted[w.wave_id].drho for w in mm_waves) / len(mm_waves)
+
             _apply_motifs(archive, recs, iter_idx)
             archive.prune(current_iter=iter_idx, max_stale_iters=cfg.motif_max_stale_iters)
             mm_iters_run += 1
 
-            rho_next = sum(accepted[w.wave_id].drho for w in mm_waves) / len(mm_waves)
             prev_norm = float(np.sum(np.abs(rho)))
             rel_chg = (
                 float(np.sum(np.abs(rho_next - rho))) / prev_norm if prev_norm > 0.0 else 0.0

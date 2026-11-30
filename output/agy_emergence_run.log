@@ -1,0 +1,10 @@
+﻿agy.exe : warning: --mode auto is not available for this account; continuing in the default mode.
+At line:2 char:1
++ & C:\Users\hoang\AppData\Local\agy\bin\agy.exe -p "Read and follow th ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: --mode...e default mode.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was 
+auto-denied. Add an allow-rule under permissions.allow in settings.json (e.g. command(<target>)). Alternatively, 
+re-run with --dangerously-skip-permissions to auto-approve all tools.

@@ -294,6 +294,17 @@ def validate_chart(chart: ProcedureChart, env: TmaEnvironment, **kw: Any) -> lis
             for x, y, ia, ib in _crossings(pa, pb):
                 if x >= x_cut and abs(y) <= 1.0:
                     continue
+                # Chords that approximate the same banked merge at different
+                # sampling phases cross repeatedly inside the true circle.
+                # Such intersections are absent on the actual codirectional RF.
+                along_a, along_b = _at(pa,ca,ia), _at(pb,cb,ib)
+                leg_a = branches[i].nodes[np.searchsorted(sa, along_a)]
+                leg_b = branches[j].nodes[np.searchsorted(sb, along_b)]
+                if (_rf_ok(leg_a) and _rf_ok(leg_b) and leg_a.turn_left == leg_b.turn_left
+                    and abs(leg_a.center_x_nm - leg_b.center_x_nm) < 1e-9
+                    and abs(leg_a.center_y_nm - leg_b.center_y_nm) < 1e-9
+                    and abs(leg_a.radius_nm - leg_b.radius_nm) < 1e-9):
+                    continue
                 xy = np.array([x, y])
                 near_a = np.min(np.hypot(*(fixes_a - xy).T)) < _MERGE_TOL_NM
                 near_b = np.min(np.hypot(*(fixes_b - xy).T)) < _MERGE_TOL_NM

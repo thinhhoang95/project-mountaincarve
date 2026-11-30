@@ -241,6 +241,8 @@ class Trajectory4D:
     status_detail: str = ""
     off_chart: bool = False  # True if an off-chart tactical fallback was used
 
+    n_structural: int = 0  # included in n_tokens
+
     @property
     def n_samples(self) -> int:
         return len(self.t_s)

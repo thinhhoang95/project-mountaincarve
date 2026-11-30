@@ -44,3 +44,7 @@ MM are reported as stages `retry_1` / `retry_2` (wave events only, no snapshot).
   gap vs wake minimum), altitude and CAS vs distance-to-FAF with the FAF gate.
 - **Configuration**, **Phase 2 charts & result tables** (branches, pruning log, logged
   tables), **event feed**.
+
+Structural offset tokens appear in the plan with their signed distance and along-track fraction.
+
+Chart snapshots include transition and turn support, unassigned flights and geometry findings. The monitored runner records chart-only replay failures and off-chart counts in their own table. Flight rows expose the frozen reference time.

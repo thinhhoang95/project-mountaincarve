@@ -28,8 +28,8 @@ from mountaincarve.inner.candidates import MotifLookup, generate_candidates
 from mountaincarve.inner.cps import cps_candidates, separation_time, target_slot
 from mountaincarve.inner.grammar import EditChain
 from mountaincarve.inner.prescreen import prescreen_candidates
+from mountaincarve.inner.price_path import price_paths
 from mountaincarve.inner.simulator import NominalFlightInfo, StrangetideSimulator
-from mountaincarve.penalty import surrogate_cost
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,8 @@ class SequencerConfig:
     run_1opt: bool = True
     n_1opt_flights: int = 2
     disable_prescreen: bool = False  # True for full-candidate calibration
+    structural_cost_scale: float = 1.0
+    trust_nm: float = 25.0
     seed: int = 0
     n_alternatives: int = 3  # verified candidates (distinct FAF times) kept per expansion
 
@@ -137,6 +139,7 @@ def _evaluate_flight_candidates(
     t_floor_s: float | None = None,
     t_ceil_s: float | None = None,
     n_keep: int = 1,
+    guided: dict[int, tuple[EditChain, ...]] | None = None,
 ) -> tuple[list[_Cand], int]:
     """2-stage candidate evaluation with tiered widening on failure (plan §3.3 step 3).
 
@@ -145,6 +148,8 @@ def _evaluate_flight_candidates(
     verified candidates ordered by cost, with FAF times at least ``_ALT_MIN_DT_S`` apart.
     """
     dt_req = max(0.0, t_slot_s - nom_info.t_nom_s)
+    requested_bucket = dt_req * flight.entry_cas_kt * 1.12 / (3600 * env.grid.cell_nm)
+    priced = guided[min(guided, key=lambda k: abs(k-requested_bucket))] if guided else ()
     chains = generate_candidates(
         flight,
         dt_req,
@@ -152,7 +157,13 @@ def _evaluate_flight_candidates(
         rng=rng,
         n_candidates=cfg.n_candidates,
         expanded=False,
+        incumbent=extra_chains[0] if extra_chains else None,
+        guided=priced,
+        trust_nm=cfg.trust_nm,
     )
+    extra_chains = list(extra_chains or [])
+    if nom_info.reference_chain != EditChain():
+        extra_chains.append(nom_info.reference_chain)
     if extra_chains:
         seen = set(chains)
         for ch in extra_chains:
@@ -193,6 +204,7 @@ def _evaluate_flight_candidates(
                 else 0
             )
             f_cost = flight_ops_cost(tr, nom_info.t_nom_s, env.cost_weights, n_cross)
+            f_cost += (cfg.structural_cost_scale - 1) * env.cost_weights.w_tok * ch.n_structural
             if has_w and weights is not None:
                 f_cost += float(np.vdot(weights, dr))
             ok_cands.append(_Cand(tr, ch, f_cost, dr))
@@ -228,6 +240,7 @@ def _evaluate_flight_candidates(
         env,
         weights,
         eta_tol_s=cfg.eta_tol_s,
+        structural_cost_scale=cfg.structural_cost_scale,
         t_floor_s=t_floor_s,
     )
 
@@ -261,16 +274,20 @@ def _evaluate_flight_candidates(
         rng=rng,
         n_candidates=max(cfg.n_candidates, 48),
         expanded=True,
+        incumbent=extra_chains[0] if extra_chains else None,
+        guided=priced,
+        trust_nm=cfg.trust_nm,
     )
     already_tested = set(top_chains) | set(rem_chains)
     fresh_exp = [c for c in expanded_chains if c not in already_tested]
+    already_tested.update(fresh_exp)
     # Also include previously rejected Stage 1 chains (without keep-out hit)
     for r in rejected:
         if not r.keepout_hit and r.chain not in already_tested:
             fresh_exp.append(r.chain)
             already_tested.add(r.chain)
 
-    exp_surv, _ = prescreen_candidates(
+    exp_surv, exp_rej = prescreen_candidates(
         flight,
         fresh_exp,
         nom_info,
@@ -278,9 +295,18 @@ def _evaluate_flight_candidates(
         env,
         weights,
         eta_tol_s=cfg.widened_eta_tol_s,
+        structural_cost_scale=cfg.structural_cost_scale,
         t_floor_s=t_floor_s,
     )
-    best = pick_best([r.chain for r in exp_surv[: max(16, cfg.top_k * 3)]])
+    # Simulate survivors in score order. A coarse ETA must never consume the
+    # verification budget of a reachable late arrival.
+    queue = [r.chain for r in exp_surv]
+    queue.extend(r.chain for r in exp_rej if r.geom.valid and not r.keepout_hit)
+    chunk = max(16, cfg.top_k * 3)
+    for start in range(0, len(queue), chunk):
+        best = pick_best(queue[start:start+chunk])
+        if best:
+            break
     if best:
         widening_log.append(
             WideningEvent(
@@ -337,6 +363,31 @@ def solve_wave(
     widening_log: list[WideningEvent] = []
     total_sims = 0
 
+    guided = ({fid: price_paths(f, noms[fid], env, w_arr) for fid, f in flights_by_id.items()}
+              if np.any(w_arr) else {})
+
+    def _objective(tm: dict[str, Trajectory4D]) -> float:
+        """Full true objective: ``J_ops`` (with crossings) + occupancy term."""
+        struct_cost = ((cfg.structural_cost_scale - 1) * env.cost_weights.w_tok
+                       * sum(tr.n_structural for tr in tm.values()))
+        return wave_ops_cost(tm, nom_times, env) + struct_cost + float(
+            np.vdot(w_arr, wave_occupancy(tm, env.grid))
+        )
+
+    def _wave_ok(tm: dict[str, Trajectory4D]) -> bool:
+        return check_wave_feasibility(wave, tm, env).feasible and not _realized_cps_violations(
+            tm, fcfs_rank, cfg.cps
+        )
+
+    incumbent = None
+    if incumbent_chains is not None and set(incumbent_chains) == set(fcfs_ids):
+        tm = {f.flight_id: sim.simulate_chains_batch(f, [incumbent_chains[f.flight_id]], wave.wind)[0]
+              for f in wave.flights}
+        total_sims += len(tm)
+        if _wave_ok(tm):
+            cost = _objective(tm)
+            incumbent = _BeamState(list(_realized_order(tm)), tm, dict(incumbent_chains), cost, cost, {})
+
     beam: list[_BeamState] = [
         _BeamState(
             scheduled_ids=[],
@@ -373,6 +424,7 @@ def solve_wave(
         return h
 
     n_flights = len(fcfs_ids)
+    failure = ""
     for step in range(1, n_flights + 1):
         next_beam: list[_BeamState] = []
         for state in beam:
@@ -420,6 +472,7 @@ def solve_wave(
                     rng,
                     widening_log,
                     extra_chains=extra,
+                    guided=guided.get(fid),
                     t_floor_s=floor,
                     n_keep=max(1, cfg.n_alternatives),
                 )
@@ -448,11 +501,15 @@ def solve_wave(
                     )
 
         if not next_beam:
+            attempted = sorted({fid for state in beam for fid in cps_candidates(step, state.unscheduled, cfg.cps)})
+            failure = f"beam emptied at step {step}/{n_flights} for {', '.join(attempted)}"
             beam = []
             break
         next_beam.sort(key=lambda s: s.f_score)
         beam = next_beam[: cfg.beam_width]
 
+    if incumbent is not None and (not beam or incumbent.cost <= _objective(beam[0].trajs)):
+        beam = [incumbent]
     if not beam:
         empty_rep = check_wave_feasibility(wave, {}, env)
         return WaveSolution(
@@ -460,7 +517,7 @@ def solve_wave(
             feasible=False,
             trajectories={},
             chains={},
-            feasibility=empty_rep,
+            feasibility=replace(empty_rep, reasons=(failure, *empty_rep.reasons)),
             j_ops=math.inf,
             drho=env.grid.zeros(),
             surrogate=math.inf,
@@ -472,17 +529,6 @@ def solve_wave(
     best_state = beam[0]
     trajs = dict(best_state.trajs)
     chains = dict(best_state.chains)
-
-    def _objective(tm: dict[str, Trajectory4D]) -> float:
-        """Full true objective: ``J_ops`` (with crossings) + occupancy term."""
-        return wave_ops_cost(tm, nom_times, env) + float(
-            np.vdot(w_arr, wave_occupancy(tm, env.grid))
-        )
-
-    def _wave_ok(tm: dict[str, Trajectory4D]) -> bool:
-        return check_wave_feasibility(wave, tm, env).feasible and not _realized_cps_violations(
-            tm, fcfs_rank, cfg.cps
-        )
 
     # Step 4: 1-opt local refinement pass over top 2-3 highest-cost aircraft
     if cfg.run_1opt and len(trajs) >= 2:
@@ -528,6 +574,7 @@ def solve_wave(
                 rng,
                 widening_log,
                 extra_chains=[chains[fid]],
+                guided=guided.get(fid),
                 t_floor_s=floor if math.isfinite(floor) else None,
                 t_ceil_s=ceil if math.isfinite(ceil) else None,
                 n_keep=max(1, cfg.n_alternatives),
@@ -552,7 +599,7 @@ def solve_wave(
         )
     drho = wave_occupancy(trajs, env.grid)
     j_ops = wave_ops_cost(trajs, nom_times, env) if rep.feasible else math.inf
-    surr = surrogate_cost(j_ops, w_arr, drho) if rep.feasible else math.inf
+    surr = _objective(trajs) if rep.feasible else math.inf
 
     return WaveSolution(
         wave_id=wave.wave_id,

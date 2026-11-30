@@ -71,7 +71,7 @@ class Grid3D:
         n_sub = np.maximum(1, np.ceil(seg_len / (max_step_frac * self.cell_nm))).astype(int)
         starts = np.repeat(p[:-1], n_sub, axis=0)
         deltas = np.repeat(seg / n_sub[:, None], n_sub, axis=0)
-        offsets = np.concatenate([np.arange(n) for n in n_sub]) + 0.5
+        offsets = np.arange(len(starts)) - np.repeat(np.cumsum(n_sub) - n_sub, n_sub) + 0.5
         mid = starts + deltas * offsets[:, None]
         piece_len = np.repeat(seg_len / n_sub, n_sub)
         idx = self.cell_index(mid[:, 0], mid[:, 1], mid[:, 2])

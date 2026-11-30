@@ -15,6 +15,7 @@ dist/
 output/**/*.npz
 output/**/*.npy
 output/**/*.parquet
+output/**/*.json
 # Monitor run streams (dashboard data); manifest.json stays as the run record
 output/**/monitor/**/events.jsonl
 output/**/monitor/**/snapshots/

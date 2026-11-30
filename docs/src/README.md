@@ -9,7 +9,7 @@ the plan or has a known limitation it is stated in the module entry or in the su
 | :--- | :--- | :--- |
 | `_strangetide.py` | - | Locates and imports the staged strangetide package; source/build dir overrides |
 | `frame.py` | §2, §6 M0 | `FafFrame`: bidirectional WGS-84 `(lat, lon)` <-> FAF `(x_nm, y_nm)` wrapper over `strangetide.geo.LocalTangentPlane` and heading conversions |
-| `grid.py` | §2 | `Grid3D`: FAF-frame `(x, y)` cells and altitude bands; arc-length occupancy of a 3D polyline |
+| `grid.py` | §2 | `Grid3D`: FAF-frame `(x, y)` cells and altitude bands; vectorized midpoint subdivision and arc-length occupancy of a 3D polyline |
 | `penalty.py` | §2, §4.1 | `PenaltyParams`, `GaussianSmoother` (self-adjoint per-band blur), `penalty_value`, `mm_weights` (`G^T`-exact), `surrogate_cost`, `mm_accept`, `ema_update` |
 | `env.py` | §3.2, §6 M0 | Environment, hard wave feasibility and soft cost; details below |
 | `metrics.py` | §3.2, §6 M1 | Paired policy metrics and reporting; details below |
@@ -21,7 +21,7 @@ the plan or has a known limitation it is stated in the module entry or in the su
 
 ## `env.py`
 
-- Types: `TmaEnvironment`, `KeepOutZone`, `FafGate`, `OpsCostWeights`, `WindSpec`, `ArrivalFlight`, `ArrivalWave`, `Trajectory4D`, `FeasibilityReport`.
+- `Trajectory4D.n_structural` records the structural share of the total edit count. Types include `TmaEnvironment`, `KeepOutZone`, `FafGate`, `OpsCostWeights`, `WindSpec`, `ArrivalFlight`, `ArrivalWave`, `Trajectory4D`, `FeasibilityReport`.
 - `check_wave_feasibility(wave, trajectories, env, require_on_chart=)`: hard acceptance rule. Reports missing flights, sim failures, FAF-gate failures, keep-out hits, 4D separation conflicts, FAF time-spacing violations (`FeasibilityReport.faf_spacing_violations`, kept apart from `separation_conflicts`) and `n_off_chart`.
 - FAF gate: `check_faf_gate` plus `stabilized_final_length_nm` judged on the flown ground track (`|y| <= final_xtrack_tol_nm`, track within `final_heading_tol_deg` of +x, strictly increasing `x`). Required length is `min_stabilized_nm - FafGate.stabilized_len_tol_nm` (default 0.1 NM).
 - Separation: `check_pair_separation` is exact for piecewise-linear trajectories (closed-form scan per interval; `dt_s` is accepted and ignored). `check_pair_separation_wake` picks the horizontal minimum per interval from the aircraft that is physically ahead (smaller remaining path to its own end), adding leader-change crossover times. FAF time spacing is checked by FAF order with only `FAF_SPACING_TOL_S = 1e-6` slack.

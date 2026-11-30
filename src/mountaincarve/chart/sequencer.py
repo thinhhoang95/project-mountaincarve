@@ -45,7 +45,7 @@ from mountaincarve.env import (
 )
 from mountaincarve.inner.cps import cps_candidates, separation_time, target_slot
 from mountaincarve.inner.sequencer import SequencerConfig, solve_wave
-from mountaincarve.inner.simulator import StrangetideSimulator, WaypointNode
+from mountaincarve.inner.simulator import StrangetideSimulator, WaypointNode, leg_heading, min_turn_radius_nm, tangent_final
 
 TurnInMode = Literal["turn_in_node", "turn_in_distance"]
 _TURN_IN_MODES: tuple[str, ...] = ("turn_in_node", "turn_in_distance")
@@ -185,7 +185,7 @@ def _routes_for_branch(
     if anchor < 2:  # no upstream waypoint to leave at
         return routes
     # Turn-ins are only offered if the charted geometry into JOIN is legal.
-    join_in = _heading_deg(nodes[-3].x_nm, nodes[-3].y_nm, nodes[-2].x_nm, nodes[-2].y_nm)
+    join_in = math.degrees(leg_heading(nodes[-3], nodes[-2], at_end=True))
     if _angle_diff_deg(join_in, 0.0) > cfg.max_join_angle_deg + 1e-6:
         return routes
     out_heading = _leave_heading_deg(nodes, anchor)
@@ -300,6 +300,52 @@ def _no_lever_reason(
         f"{flight.flight_id}: no valid on-chart lever ({n_levers} simulated, "
         f"{n_reached} reached the gate{first})"
     )
+
+
+def _compatible_chart_assignment(levers, flights, ranks, nom_times, env, cps):
+    """Exact feasibility recovery over the finite set of verified chart levers.
+
+    Pick the aircraft with the smallest remaining domain. A choice removes every
+    incompatible option for each other flight. Pair checks are memoized. Only a
+    complete assignment satisfying realized CPS is returned.
+    """
+    from functools import lru_cache
+
+    @lru_cache(maxsize=None)
+    def compatible(fid, i, other, j):
+        tr, prev = levers[fid][i][1], levers[other][j][1]
+        lead, follow = (fid, other) if tr.faf_time_s < prev.faf_time_s else (other, fid)
+        if abs(tr.faf_time_s-prev.faf_time_s) < env.time_sep(flights[lead].wake,flights[follow].wake)-FAF_SPACING_TOL_S:
+            return False
+        return check_trajectory_against_scheduled(
+            tr, flights[fid].wake, [(prev, flights[other].wake)], env, require_on_chart=True)[0]
+
+    def search(chosen, domains):
+        if not domains:
+            tm = {fid: levers[fid][i][1] for fid,i in chosen.items()}
+            order = sorted(tm, key=lambda fid:(tm[fid].faf_time_s,fid))
+            if any(abs(pos-ranks[fid]) > cps for pos,fid in enumerate(order,1)):
+                return None
+            lv = {fid: levers[fid][i][0] for fid,i in chosen.items()}
+            return _ChartBeamState(order, tm, lv, 0, 0, {})
+        fid = min(domains, key=lambda f:len(domains[f]))
+        for i in domains[fid]:
+            rest = {}
+            for other, indices in domains.items():
+                if fid == other:
+                    continue
+                rest[other] = [j for j in indices if compatible(fid,i,other,j)]
+                if not rest[other]:
+                    break
+            else:
+                result = search({**chosen,fid:i},rest)
+                if result is not None:
+                    return result
+        return None
+
+    domains = {fid: sorted(range(len(opts)), key=lambda i: flight_ops_cost(
+        opts[i][1], nom_times[fid], env.cost_weights)) for fid,opts in levers.items()}
+    return search({},domains)
 
 
 def solve_wave_on_chart(
@@ -469,6 +515,13 @@ def solve_wave_on_chart(
         next_beam.sort(key=lambda s: s.f_score)
         beam = next_beam[: cfg.beam_width]
 
+    if not beam and flight_levers and all(flight_levers.values()):
+        recovered = _compatible_chart_assignment(flight_levers, flights_by_id, fcfs_rank,
+                                                 nom_times, env, cfg.cps)
+        if recovered is not None:
+            beam = [recovered]
+        elif fail_reason:
+            fail_reason += "; no compatible assignment among the verified chart levers"
     if beam:
         best_s = beam[0]
         rep = check_wave_feasibility(wave, best_s.trajs, env, require_on_chart=True)
@@ -549,7 +602,8 @@ HAND_BYPASS_MAX_OFFSET_FRAC = 0.3  # of the IF -> intercept chord; keeps the dog
 
 
 def _bypass_dogleg_fix(
-    x0: float, y0: float, x1: float, y1: float, *, toward_faf: bool = False
+    x0: float, y0: float, x1: float, y1: float, *, toward_faf: bool = False,
+    initial_course: float | None = None, radius_nm: float = 0.0
 ) -> tuple[float, float]:
     """Dogleg fix of the hand chart's upstream bypass (path stretch ahead of the entry).
 
@@ -570,6 +624,14 @@ def _bypass_dogleg_fix(
     if toward_faf:
         nx, ny = -nx, -ny
     d = min(HAND_BYPASS_OFFSET_NM, HAND_BYPASS_MAX_OFFSET_FRAC * length)
+    if initial_course is not None:
+        # Allow the first banked heading change its tangent lead distance before
+        # placing the bypass midpoint. The chart's original offset is preserved.
+        course = math.atan2(cy + d * ny - y0, cx + d * nx - x0)
+        delta = math.remainder(course - initial_course, math.tau)
+        lead = min(length / 2, radius_nm * math.tan(abs(delta) / 2))
+        cx += lead * lx / length
+        cy += lead * ly / length
     return cx + d * nx, cy + d * ny
 
 
@@ -622,8 +684,14 @@ def build_hand_designed_merge_chart(
             ein_x, ein_y = -s_fin - 10.5, side * 2.5
             ext_nodes = ()
             # Offset away from the FAF unless that side enters a keep-out and the other does not.
+            radius = max(min_turn_radius_nm(f.entry_cas_kt, f.entry_alt_ft)
+                         for w in waves for f in w.flights if f.entry_fix == fix)
+            origin = WaypointNode(mx, my, "IF")
+            first = tangent_final(mx, my, env.faf_gate.min_stabilized_nm, radius)[0]
+            entry_course = leg_heading(origin, first)
             for toward_faf in (False, True):
-                d1_x, d1_y = _bypass_dogleg_fix(mx, my, ein_x, ein_y, toward_faf=toward_faf)
+                d1_x, d1_y = _bypass_dogleg_fix(mx, my, ein_x, ein_y, toward_faf=toward_faf,
+                                                initial_course=entry_course, radius_nm=radius)
                 cand = (
                     WaypointNode(mx, my, kind="IF", ident=f"{fix}E0"),
                     WaypointNode(d1_x, d1_y, kind="TF", ident=f"{fix}D1"),

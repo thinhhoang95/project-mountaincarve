@@ -19,8 +19,7 @@ Activation semantics (as implemented by ``inner.simulator.build_edit_geometry``)
   ``EditGeometry.token_start_s`` (one entry per token, ``0.0`` for ``Speed``).
   A token whose start lies beyond the reference leg is invalid.
 * ``StabilizedJoin.s_join_nm`` is the length of stabilized final actually flown
-  before the FAF (|y| small, track on the inbound course); the compiler places
-  the JOIN node ``join_lead_nm`` further upstream to absorb the fly-by turn.
+  before the FAF (|y| small, track on the inbound course); the final RF is tangent at the specified station.
 """
 
 from __future__ import annotations
@@ -34,6 +33,7 @@ VECTOR_DELTAS_DEG: tuple[int, ...] = (-90, -60, -45, -30, -20, 20, 30, 45, 60, 9
 VECTOR_DIST_RANGE_NM: tuple[float, float] = (2.0, 15.0)
 JOIN_INTERCEPT_DEG: tuple[int, ...] = (20, 30)
 JOIN_MIN_DIST_NM = 4.0
+MAX_OFFSET_NM = 25.0
 
 
 @dataclass(frozen=True)
@@ -77,11 +77,27 @@ class StabilizedJoin:
 
 
 @dataclass(frozen=True)
+class Dogleg:
+    """A signed perpendicular offset on the base approach to the tangent turn."""
+    s: float
+    d_nm: float
+
+    def __post_init__(self) -> None:
+        if not 0 < self.s < 1 or not -MAX_OFFSET_NM <= self.d_nm <= MAX_OFFSET_NM:
+            raise ValueError("dogleg requires 0 < s < 1 and |d| <= 25 NM")
+
+
+@dataclass(frozen=True)
 class EditChain:
     tokens: tuple[Token, ...] = ()
     join: StabilizedJoin = StabilizedJoin()
+    structural: tuple[Dogleg, ...] = ()
 
     def __post_init__(self) -> None:
+        if len(self.structural) > 2 or any(
+            a.s >= b.s for a, b in zip(self.structural, self.structural[1:])
+        ):
+            raise ValueError("at most two strictly increasing structural stations")
         if len(self.tokens) > MAX_TOKENS:
             raise ValueError(f"edit chain capped at {MAX_TOKENS} tokens")
         if any(b.t_start < a.t_start for a, b in zip(self.tokens, self.tokens[1:], strict=False)):
@@ -90,4 +106,12 @@ class EditChain:
     @property
     def n_tokens(self) -> int:
         """``L_i``, the clearance-count term in ``J_ops``."""
+        return self.n_tactical + self.n_structural
+
+    @property
+    def n_structural(self) -> int:
+        return len(self.structural)
+
+    @property
+    def n_tactical(self) -> int:
         return len(self.tokens)

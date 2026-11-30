@@ -53,13 +53,41 @@ def main() -> None:
     ap.add_argument(
         "--extract", action="store_true", help="run Phase 2 extraction and log the chart"
     )
+    ap.add_argument("--ablation", action="store_true",
+                    help="record zero price and final price on the identical bank, then score their intersection")
     args = ap.parse_args()
+    if args.ablation and (args.lam_final <= 0 or not args.extract):
+        ap.error("--ablation requires a positive --lam-final and --extract")
 
     repo = Path(__file__).resolve().parents[1]
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
     out_dir = repo / "output" / f"{stamp}_{args.name}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    if args.ablation:
+        from measure_route_shaping import Audit, report
+
+        cases = []
+        for name, lam in (("zero", 0.0), ("priced", args.lam_final)):
+            case = out_dir / name
+            case.mkdir(exist_ok=True)
+            config = argparse.Namespace(**{**vars(args), "lam_final": lam})
+            run_case(config, repo, case, stamp)
+            cases.append(Audit(case))
+        (out_dir / "exp03_paired.md").write_text(report(*cases), encoding="utf8")
+        (out_dir / "README.md").write_text(
+            "# Matched lambda ablation\n\n"
+            "- [Zero-price run](zero/exp01_phase1_monitored.md)\n"
+            "- [Priced run](priced/exp01_phase1_monitored.md)\n"
+            "- [Paired comparison and completion counts](exp03_paired.md)\n",
+            encoding="utf8",
+        )
+        print(f"Wrote {out_dir}")
+        return
+    run_case(args, repo, out_dir, stamp)
+
+
+def run_case(args, repo: Path, out_dir: Path, stamp: str) -> None:
     env = make_kdfw_18r_env(cell_nm=args.cell_nm)
     df = load_all_demand(repo / "data" / "adsb" / "KDFW" / "demand")
     all_waves = build_waves_from_adsb(
@@ -96,6 +124,18 @@ def main() -> None:
             rec.note("Phase 2: extracting chart")
             chart = extract_chart(p1, env, sim, replay_prune=True, turn_in_mode="turn_in_node")
             rec.log_chart(chart, "extracted")
+            from mountaincarve.chart.sequencer import ChartSequencerConfig, solve_wave_on_chart
+
+            replay = []
+            for wave in bench:
+                if wave.wave_id not in p1.feasible_wave_ids:
+                    continue
+                result = solve_wave_on_chart(wave, chart, env, sim,
+                    config=ChartSequencerConfig(turn_in_mode="turn_in_node", beam_width=2))
+                replay.append({"wave": wave.wave_id, "complete": result.chart_only_feasible,
+                               "off_chart": result.n_off_chart_interventions,
+                               "reason": "; ".join(result.feasibility.reasons[:2])})
+            rec.log_table("Chart-only replay", replay)
     wall = time.perf_counter() - t0
 
     lines = [
@@ -112,6 +152,7 @@ def main() -> None:
         "",
         "## Incomplete / infeasible waves (reported separately)",
         "",
+        f"- Phase 1 off-chart interventions {sum(s.feasibility.n_off_chart for s in p1.solutions.values())}.",
         f"- Excluded from the MM cohort: {', '.join(p1.excluded_wave_ids) or 'none'}",
         "",
         "## Outer loop history (feasible cohort only for fuel / delay terms)",
@@ -132,6 +173,12 @@ def main() -> None:
             f"- `{b.branch_id}` ({b.entry_fix}, support={b.support_count})"
             for b in chart.branches
         ]
+        lines += ["", "## Chart-only replay", "",
+                  "| Wave | Complete | Off-chart interventions | Failure |", "|---|---|---:|---|"]
+        lines += [f"| {r['wave']} | {r['complete']} | {r['off_chart']} | {r['reason']} |" for r in replay]
+        lines += ["", "## Extraction diagnostics", "",
+                  f"Unassigned source flights {len(chart.unassigned)}.", ""]
+        lines += [f"- {msg}" for msg in chart.validation] or ["All branch and transition checks passed."]
     (out_dir / "exp01_phase1_monitored.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (out_dir / "README.md").write_text(
         "\n".join(
