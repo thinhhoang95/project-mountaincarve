@@ -3,14 +3,88 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
 
 from mountaincarve.env import ArrivalFlight
-from mountaincarve.inner.grammar import MAX_OFFSET_NM, Arc, Dogleg, EditChain, Speed, StabilizedJoin, Vector
+from mountaincarve.inner.grammar import (
+    MAX_OFFSET_NM,
+    Arc,
+    Dogleg,
+    EditChain,
+    Fix,
+    Speed,
+    StabilizedJoin,
+    Vector,
+)
 from mountaincarve.inner.simulator import approach_axis, min_turn_radius_nm
+
+
+@dataclass(frozen=True)
+class DonorRoute:
+    """Distilled upstream waypoint suffix of an existing feasible route for intercept-and-reuse."""
+
+    entry_fix: str
+    fixes: tuple[Fix, ...]  # ordered upstream waypoints (early -> late, before final RF)
+    s_join_nm: float
+    support: int = 1
+
+
+def intercept_reuse_candidates(
+    flight: ArrivalFlight,
+    donors: tuple[DonorRoute, ...],
+    dt_req_s: float,
+    rng: np.random.Generator,
+    max_count: int,
+) -> list[EditChain]:
+    """Build intercept-and-reuse candidates: fly ENTRY -> donor fix k -> remaining donor suffix.
+
+    Samples both high-support (popular) trunks and low-support (singleton) donors so flights
+    from different entry coordinates can merge onto shared trunks or jump across local minima.
+    """
+    if max_count <= 0 or not donors:
+        return []
+    same = [d for d in donors if d.entry_fix == flight.entry_fix and d.fixes]
+    if not same:
+        return []
+    axis = approach_axis(flight)
+    # Half from top-supported donors, half sampled uniformly across all distinct donors (incl. singletons)
+    by_pop = sorted(same, key=lambda d: (-d.support, d.s_join_nm, d.fixes))
+    n_pop = max(1, min(len(by_pop), (max_count + 1) // 2))
+    chosen: list[DonorRoute] = list(by_pop[:n_pop])
+    if len(same) > n_pop:
+        rest = by_pop[n_pop:]
+        order = rng.permutation(len(rest))
+        for idx in order[: min(len(rest), max_count)]:
+            chosen.append(rest[int(idx)])
+
+    out: dict[EditChain, None] = {}
+    for donor in chosen:
+        if len(out) >= max_count:
+            break
+        n_fix = len(donor.fixes)
+        for k in range(n_fix):
+            if len(out) >= max_count:
+                break
+            suffix = donor.fixes[k:]
+            first = suffix[0]
+            dx = first.x_nm - flight.entry_x_nm
+            dy = first.y_nm - flight.entry_y_nm
+            dist = math.hypot(dx, dy)
+            if dist < 3.0:
+                continue
+            hdg = math.atan2(dy, dx)
+            turn = abs(math.remainder(hdg - axis.heading, math.tau))
+            if turn > math.radians(135.0):
+                continue
+            join = StabilizedJoin(max(4.0, donor.s_join_nm))
+            out[EditChain(tokens=(), join=join, structural=suffix)] = None
+            if dt_req_s > 30.0 and len(out) < max_count:
+                cas = float(np.clip(flight.entry_cas_kt - min(60.0, dt_req_s * 0.25), 195.0, flight.entry_cas_kt))
+                out[EditChain(tokens=(Speed(0.0, cas),), join=join, structural=suffix)] = None
+    return list(out)[:max_count]
 
 
 class MotifLookup(Protocol):
@@ -39,6 +113,7 @@ def generate_candidates(
     guided: tuple[EditChain, ...] = (),
     incumbent: EditChain | None = None,
     trust_nm: float = MAX_OFFSET_NM,
+    donors: tuple[DonorRoute, ...] = (),
 ) -> list[EditChain]:
     """Stratified sampling of structural offsets, speeds and timed lateral edits."""
     if n_candidates < 1:
@@ -71,23 +146,34 @@ def generate_candidates(
         if len(out) < n_candidates:
             out[EditChain(tokens=(Speed(0, cas),))] = None
 
-    # Path and incumbent families share the structural budget with fresh sampling.
+    # Path, intercept-and-reuse, and incumbent families share the structural budget with fresh sampling.
     anchors = [ch for ch in (incumbent, *out) if ch is not None and ch.structural]
-    for ch in guided[:max(1, fresh // 4)]:
+    for ch in guided[:max(1, fresh // 5)]:
         if len(out) < n_candidates:
             out[ch] = None
+    if donors and len(out) < n_candidates:
+        reuse_quota = min(n_candidates - len(out), max(4, fresh // 4))
+        for ch in intercept_reuse_candidates(flight, donors, dt_req_s, rng, reuse_quota):
+            if len(out) < n_candidates:
+                out[ch] = None
     if trust_nm < MAX_OFFSET_NM and len(out) < n_candidates:
-        for i in range(min(n_candidates-len(out), max(2, fresh // 4))):
+        for i in range(min(n_candidates-len(out), max(2, fresh // 5))):
             parent = anchors[i % len(anchors)] if anchors else (incumbent or EditChain())
             points = list(parent.structural or (Dogleg(rng.uniform(.15,.85), 0),))
             j = i % len(points)
             pt = points[j]
-            s_min = points[j-1].s if j else 0
-            s_max = points[j+1].s if j+1 < len(points) else 1
-            s_new = pt.s + rng.uniform(-trust_nm, trust_nm) / max(axis.length, 1)
-            s_new = min((pt.s+s_max)/2, max((s_min+pt.s)/2, s_new))
-            d_new = np.clip(pt.d_nm + rng.uniform(-trust_nm,trust_nm), -MAX_OFFSET_NM, MAX_OFFSET_NM)
-            points[j] = Dogleg(s_new, float(d_new))
+            if isinstance(pt, Fix):
+                points[j] = Fix(
+                    float(pt.x_nm + rng.uniform(-trust_nm, trust_nm)),
+                    float(pt.y_nm + rng.uniform(-trust_nm, trust_nm)),
+                )
+            else:
+                s_min = points[j-1].s if j and isinstance(points[j-1], Dogleg) else 0
+                s_max = points[j+1].s if j+1 < len(points) and isinstance(points[j+1], Dogleg) else 1
+                s_new = pt.s + rng.uniform(-trust_nm, trust_nm) / max(axis.length, 1)
+                s_new = min((pt.s+s_max)/2, max((s_min+pt.s)/2, s_new))
+                d_new = np.clip(pt.d_nm + rng.uniform(-trust_nm,trust_nm), -MAX_OFFSET_NM, MAX_OFFSET_NM)
+                points[j] = Dogleg(s_new, float(d_new))
             out[replace(parent, structural=tuple(points))] = None
 
     pair = 0

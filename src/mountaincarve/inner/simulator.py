@@ -44,7 +44,7 @@ from mountaincarve.env import (
     check_trajectory_against_scheduled,
 )
 from mountaincarve.frame import FafFrame
-from mountaincarve.inner.grammar import Arc, Dogleg, EditChain, Speed, StabilizedJoin, Vector
+from mountaincarve.inner.grammar import Arc, Dogleg, EditChain, Fix, Speed, StabilizedJoin, Vector
 
 G_MPS2 = 9.80665
 MAX_BANK_DEG = 25.0
@@ -311,7 +311,12 @@ def build_edit_geometry(
                 cas = float(np.clip(tok.cas_kt, 185, 295))
         gs = max(0.055, cas * 1.12 / 3600)
         radius = min_turn_radius_nm(max(flight.entry_cas_kt, cas), flight.entry_alt_ft)
-        corners = [axis.waypoint(pt, f"D{i}") for i, pt in enumerate(chain.structural)]
+        corners = [
+            WaypointNode(pt.x_nm, pt.y_nm, ident=f"F{i}")
+            if isinstance(pt, Fix)
+            else axis.waypoint(pt, f"D{i}")
+            for i, pt in enumerate(chain.structural)
+        ]
         heading = approach_axis(flight, faf_gate.min_stabilized_nm if faf_gate else 4).heading
         route = filleted_approach(start, corners, s_join, radius, heading)
         elapsed = 0.0

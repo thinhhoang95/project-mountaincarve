@@ -3,14 +3,15 @@
 Per-wave, chart-neutral sequencer (plan §3). Entry point: `sequencer.solve_wave`.
 
 ## `grammar.py` (§3.1)
-- Tokens `Speed`, `Vector`, `Arc`; `EditChain` (at most `MAX_TOKENS = 2`, ordered by `t_start`); `StabilizedJoin(s_join_nm >= 4, intercept 20 or 30 deg)`.
+- Tokens `Speed`, `Vector`, `Arc`; structural waypoints `Dogleg(s, d_nm)` (relative to base chord) and `Fix(x_nm, y_nm)` (absolute FAF-frame waypoint for intercept-and-reuse); `EditChain` (at most `MAX_TOKENS = 2` tactical tokens ordered by `t_start`, at most `MAX_STRUCTURAL = 3` structural waypoints); `StabilizedJoin(s_join_nm >= 4, intercept 20 or 30 deg)`.
 - `Speed` is one constant descent CAS for the whole rollout and must have `t_start == 0`. `Vector`/`Arc` start at `max(t_start, completion of the previous token)`.
 
 ## `cps.py` (§3.3)
 - `cps_candidates` (deadline pruning, forced placement), `separation_time`, `target_slot`. Ranks are 1-based FCFS ranks by nominal FAF ETA.
 
 ## `candidates.py` (§3.3, §5)
-- `generate_candidates(flight, dt_req_s, motif_archive=, rng=, n_candidates=, expanded=)`.
+- `generate_candidates(flight, dt_req_s, motif_archive=, rng=, n_candidates=, expanded=, guided=, incumbent=, trust_nm=, donors=)`.
+- `DonorRoute` and `intercept_reuse_candidates`: crossover proposals that fly `ENTRY -> Fix_k -> remaining donor suffix` using both high-support trunks and singleton donors from the current bank, compiling through `filleted_approach`. Local `trust_nm` perturbation supports both `Dogleg` and `Fix`.
 - Samples continuous speed, vector and arc parameters, and one or two ordered structural waypoints. Signed offsets bracket the ellipse implied by requested extra distance on either side of the base tangent. Motifs take at most one quarter of the budget.
 - Structural stations are fractions of the editable straight approach. Radius-limited fillets and an entry turn compile to explicit RF legs. Tactical activations walk the edited TF/RF legs by distance and preserve downstream structural stations. Both counts are available on the chain.
 - The beam independently checks the complete incumbent against separation, CPS and the current wave objective. On collapse it reports the placement step and candidate flight IDs. Tier 2 verifies deduplicated candidates in batches, including geometrically valid ETA rejects on exhaustion.

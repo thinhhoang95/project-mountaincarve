@@ -27,6 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 MAX_TOKENS = 2
+MAX_STRUCTURAL = 3
 
 SPEED_DELTAS_KT: tuple[int, ...] = (-30, -20, -10, 10, 20, 30)
 VECTOR_DELTAS_DEG: tuple[int, ...] = (-90, -60, -45, -30, -20, 20, 30, 45, 60, 90)
@@ -87,17 +88,28 @@ class Dogleg:
             raise ValueError("dogleg requires 0 < s < 1 and |d| <= 25 NM")
 
 
+@dataclass(frozen=True, order=True)
+class Fix:
+    """An absolute 2D waypoint (NM in FAF frame) used for shared-trunk intercept-and-reuse."""
+    x_nm: float
+    y_nm: float
+
+
+StructuralEdit = Dogleg | Fix
+
+
 @dataclass(frozen=True)
 class EditChain:
     tokens: tuple[Token, ...] = ()
     join: StabilizedJoin = StabilizedJoin()
-    structural: tuple[Dogleg, ...] = ()
+    structural: tuple[StructuralEdit, ...] = ()
 
     def __post_init__(self) -> None:
-        if len(self.structural) > 2 or any(
-            a.s >= b.s for a, b in zip(self.structural, self.structural[1:])
-        ):
-            raise ValueError("at most two strictly increasing structural stations")
+        if len(self.structural) > MAX_STRUCTURAL:
+            raise ValueError(f"at most {MAX_STRUCTURAL} structural waypoints")
+        doglegs = [pt for pt in self.structural if isinstance(pt, Dogleg)]
+        if any(a.s >= b.s for a, b in zip(doglegs, doglegs[1:])):
+            raise ValueError("dogleg stations must be strictly increasing")
         if len(self.tokens) > MAX_TOKENS:
             raise ValueError(f"edit chain capped at {MAX_TOKENS} tokens")
         if any(b.t_start < a.t_start for a, b in zip(self.tokens, self.tokens[1:], strict=False)):

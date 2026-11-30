@@ -48,6 +48,7 @@ class Phase1Config:
     motif_max_per_bucket: int = 8
     motif_decay: float = 0.8  # per-outer-iteration decay of motif use weight
     motif_max_stale_iters: int = 8
+    motif_structural_only: bool = True  # exclude tactical Vector/Arc from MotifArchive
 
     # Per-wave archive of complete feasible solutions for exact-objective coordinate pass
     wave_archive_size: int = 12

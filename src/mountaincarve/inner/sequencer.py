@@ -24,7 +24,7 @@ from mountaincarve.env import (
     wave_occupancy,
     wave_ops_cost,
 )
-from mountaincarve.inner.candidates import MotifLookup, generate_candidates
+from mountaincarve.inner.candidates import DonorRoute, MotifLookup, generate_candidates
 from mountaincarve.inner.cps import cps_candidates, separation_time, target_slot
 from mountaincarve.inner.grammar import EditChain
 from mountaincarve.inner.prescreen import prescreen_candidates
@@ -140,6 +140,7 @@ def _evaluate_flight_candidates(
     t_ceil_s: float | None = None,
     n_keep: int = 1,
     guided: dict[int, tuple[EditChain, ...]] | None = None,
+    donors: tuple[DonorRoute, ...] = (),
 ) -> tuple[list[_Cand], int]:
     """2-stage candidate evaluation with tiered widening on failure (plan §3.3 step 3).
 
@@ -160,6 +161,7 @@ def _evaluate_flight_candidates(
         incumbent=extra_chains[0] if extra_chains else None,
         guided=priced,
         trust_nm=cfg.trust_nm,
+        donors=donors,
     )
     extra_chains = list(extra_chains or [])
     if nom_info.reference_chain != EditChain():
@@ -277,6 +279,7 @@ def _evaluate_flight_candidates(
         incumbent=extra_chains[0] if extra_chains else None,
         guided=priced,
         trust_nm=cfg.trust_nm,
+        donors=donors,
     )
     already_tested = set(top_chains) | set(rem_chains)
     fresh_exp = [c for c in expanded_chains if c not in already_tested]
@@ -340,6 +343,7 @@ def solve_wave(
     motif_archive: MotifLookup | None = None,
     config: SequencerConfig | None = None,
     incumbent_chains: dict[str, EditChain] | None = None,
+    donors: tuple[DonorRoute, ...] = (),
 ) -> WaveSolution:
     """Solve a single arrival wave using CPS beam search + 1-opt refinement (plan §3.3).
 
@@ -475,6 +479,7 @@ def solve_wave(
                     guided=guided.get(fid),
                     t_floor_s=floor,
                     n_keep=max(1, cfg.n_alternatives),
+                    donors=donors,
                 )
                 total_sims += n_s
                 new_unsched = dict(state.unscheduled)
@@ -578,6 +583,7 @@ def solve_wave(
                 t_floor_s=floor if math.isfinite(floor) else None,
                 t_ceil_s=ceil if math.isfinite(ceil) else None,
                 n_keep=max(1, cfg.n_alternatives),
+                donors=donors,
             )
             total_sims += n_s
             for cand in cands:

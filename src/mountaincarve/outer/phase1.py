@@ -10,7 +10,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from mountaincarve.env import ArrivalWave, TmaEnvironment, flight_ops_cost
-from mountaincarve.inner.grammar import MAX_OFFSET_NM, EditChain
+from mountaincarve.inner.candidates import DonorRoute
+from mountaincarve.inner.grammar import MAX_OFFSET_NM, Arc, EditChain, Fix, Vector
 from mountaincarve.inner.sequencer import SequencerConfig, WaveSolution, solve_wave
 from mountaincarve.inner.simulator import StrangetideSimulator
 from mountaincarve.outer.motifs import MotifArchive
@@ -114,6 +115,8 @@ def _motif_records(
     sol: WaveSolution,
     sim: StrangetideSimulator,
     env: TmaEnvironment,
+    *,
+    structural_only: bool = True,
 ) -> list[_MotifRec]:
     if not sol.feasible:
         return []
@@ -124,11 +127,63 @@ def _motif_records(
         ch = sol.chains.get(f.flight_id)
         if tr is None or ch is None:
             continue
+        if structural_only and any(isinstance(t, (Vector, Arc)) for t in ch.tokens):
+            continue
         t_nom = noms[f.flight_id].t_nom_s
         delay = max(0.0, tr.faf_time_s - t_nom)
         cost = flight_ops_cost(tr, t_nom, env.cost_weights)
         out.append((wave.wave_id, f.flight_id, f.entry_fix, delay, ch, cost))
     return out
+
+
+def _extract_donor_pool(
+    waves_by_id: dict[str, ArrivalWave],
+    sols: dict[str, WaveSolution],
+    env: TmaEnvironment,
+) -> tuple[DonorRoute, ...]:
+    """Distill upstream waypoint suffixes from accepted routes for intercept-and-reuse.
+
+    Groups near-identical upstream corridors (quantized to 1.0 NM) to track support counts
+    while preserving both high-support trunks and low-support singletons as crossover donors.
+    """
+    counts: dict[tuple[str, float, tuple[tuple[int, int], ...]], list[DonorRoute]] = {}
+    x_cut = -(getattr(getattr(env, "faf_gate", None), "min_stabilized_nm", 4.0) + 1.0)
+    for wid in sorted(sols):
+        sol = sols[wid]
+        wave = waves_by_id.get(wid)
+        if not sol.feasible or wave is None:
+            continue
+        for f in wave.flights:
+            tr = sol.trajectories.get(f.flight_id)
+            ch = sol.chains.get(f.flight_id)
+            if tr is None or ch is None:
+                continue
+            xy = np.asarray(tr.xyz[:, :2], dtype=float)
+            keep = ~((xy[:, 0] >= x_cut) & (np.abs(xy[:, 1]) <= 1.0))
+            pts = xy[keep] if int(np.sum(keep)) >= 2 else xy
+            if len(pts) < 2:
+                continue
+            seg = np.diff(pts, axis=0)
+            cum = np.r_[0.0, np.cumsum(np.hypot(seg[:, 0], seg[:, 1]))]
+            total = float(cum[-1])
+            if total < 6.0:
+                continue
+            fixes = tuple(
+                Fix(
+                    round(float(np.interp(frac * total, cum, pts[:, 0])), 2),
+                    round(float(np.interp(frac * total, cum, pts[:, 1])), 2),
+                )
+                for frac in (0.30, 0.55, 0.80)
+            )
+            s_join = round(float(ch.join.s_join_nm), 1)
+            key = (f.entry_fix, s_join, tuple((round(p.x_nm), round(p.y_nm)) for p in fixes))
+            counts.setdefault(key, []).append(DonorRoute(f.entry_fix, fixes, s_join, 1))
+    donors = [
+        DonorRoute(items[0].entry_fix, items[0].fixes, items[0].s_join_nm, support=len(items))
+        for items in counts.values()
+    ]
+    donors.sort(key=lambda d: (-d.support, d.entry_fix, d.s_join_nm, d.fixes))
+    return tuple(donors)
 
 
 def _apply_motifs(archive: MotifArchive, recs: list[_MotifRec], iteration: int) -> None:
@@ -322,21 +377,25 @@ def run_phase1(
         n_infeas = 0
         n_failed_retained = 0
         recs: list[_MotifRec] = []
+        donor_pool = (
+            _extract_donor_pool(waves_by_id, best, env)
+            if step.stage == "explore_B" and best
+            else ()
+        )
         for wave in batch:
             sc = replace(
                 base_seq, seed=_wave_seed(base_seq.seed, 0, step.iteration, widx_of[wave.wave_id]),
                 structural_cost_scale=step.structural_cost_scale, trust_nm=trust
             )
             inc = best.get(wave.wave_id)
-            sol = solve_wave(
-                wave,
-                env,
-                sim,
-                w_k,
-                motif_archive=archive,
-                config=sc,
-                incumbent_chains=inc.chains if inc is not None else None,
-            )
+            solve_kw: dict[str, object] = {
+                "motif_archive": archive,
+                "config": sc,
+                "incumbent_chains": inc.chains if inc is not None else None,
+            }
+            if donor_pool:
+                solve_kw["donors"] = donor_pool
+            sol = solve_wave(wave, env, sim, w_k, **solve_kw)
             last_attempt[wave.wave_id] = sol
             def active_cost(candidate: WaveSolution) -> float:
                 adjustment = ((step.structural_cost_scale - 1) * env.cost_weights.w_tok
@@ -348,7 +407,11 @@ def run_phase1(
             if take:
                 best[wave.wave_id] = sol
                 n_updates += 1
-                recs.extend(_motif_records(wave, sol, sim, env))
+                recs.extend(
+                    _motif_records(
+                        wave, sol, sim, env, structural_only=cfg.motif_structural_only
+                    )
+                )
             if sol.feasible:
                 _archive_add(
                     wave_archive,
@@ -437,7 +500,11 @@ def run_phase1(
             if sol.feasible:
                 best[wave.wave_id] = sol
                 _archive_add(wave_archive, sol, max_size=cfg.wave_archive_size)
-                recs.extend(_motif_records(wave, sol, sim, env))
+                recs.extend(
+                    _motif_records(
+                        wave, sol, sim, env, structural_only=cfg.motif_structural_only
+                    )
+                )
         _apply_motifs(archive, recs, n_explore)
     archive.prune(current_iter=n_explore, max_stale_iters=cfg.motif_max_stale_iters)
 
@@ -481,21 +548,23 @@ def run_phase1(
                 [w.wave_id for w in mm_waves],
             )
 
+            donor_pool = _extract_donor_pool(
+                waves_by_id, {w.wave_id: accepted[w.wave_id] for w in mm_waves}, env
+            )
             for wave in mm_waves:
                 inc = accepted[wave.wave_id]
                 sc = replace(
                     base_seq, trust_nm=env.grid.cell_nm, structural_cost_scale=1.0,
                     seed=_wave_seed(base_seq.seed, 3, iter_idx + 1, widx_of[wave.wave_id]),
                 )
-                cand = solve_wave(
-                    wave,
-                    env,
-                    sim,
-                    w_k,
-                    motif_archive=archive,
-                    config=sc,
-                    incumbent_chains=inc.chains,
-                )
+                solve_kw = {
+                    "motif_archive": archive,
+                    "config": sc,
+                    "incumbent_chains": inc.chains,
+                }
+                if donor_pool:
+                    solve_kw["donors"] = donor_pool
+                cand = solve_wave(wave, env, sim, w_k, **solve_kw)
                 if not cand.feasible:
                     n_failed += 1
                 else:
@@ -513,7 +582,11 @@ def run_phase1(
                     if s_new < s_inc - 1e-9:
                         accepted[wave.wave_id] = cand
                         n_updates += 1
-                        recs.extend(_motif_records(wave, cand, sim, env))
+                        recs.extend(
+                            _motif_records(
+                                wave, cand, sim, env, structural_only=cfg.motif_structural_only
+                            )
+                        )
                 obs.on_wave_solved(iter_idx, "mm", wave, cand, accepted=n_updates > n_before)
 
             if cfg.wave_archive_size > 0:
@@ -522,7 +595,15 @@ def run_phase1(
                 )
                 n_updates += n_exact
                 for wid in exact_wids:
-                    recs.extend(_motif_records(waves_by_id[wid], accepted[wid], sim, env))
+                    recs.extend(
+                        _motif_records(
+                            waves_by_id[wid],
+                            accepted[wid],
+                            sim,
+                            env,
+                            structural_only=cfg.motif_structural_only,
+                        )
+                    )
             else:
                 rho_next = sum(accepted[w.wave_id].drho for w in mm_waves) / len(mm_waves)
 

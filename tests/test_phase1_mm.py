@@ -119,9 +119,15 @@ def calls(monkeypatch):
     def install(fn):
         def wrapped(
             wave, env, sim, weights=None, *, motif_archive=None, config=None,
-            incumbent_chains=None,
+            incumbent_chains=None, donors=(),
         ):
-            rec = {"wave": wave, "weights": weights, "config": config, "inc": incumbent_chains}
+            rec = {
+                "wave": wave,
+                "weights": weights,
+                "config": config,
+                "inc": incumbent_chains,
+                "donors": donors,
+            }
             log.append(rec)
             return fn(wave, weights, config, motif_archive, len(log))
 
@@ -334,12 +340,57 @@ def test_seeds_are_unique_across_waves_iterations_and_retries(calls) -> None:
 def test_motif_cost_uses_flight_ops_cost(calls) -> None:
     wave = make_wave(0)
     calls(lambda wv, w, config, archive, n: solution(wv, 1, w))
-    res = p1.run_phase1([wave], ENV, SIM, config=_cfg(explore_iters=1, mm_iters=0))
+    res = p1.run_phase1(
+        [wave], ENV, SIM, config=_cfg(explore_iters=1, mm_iters=0, motif_structural_only=False)
+    )
     tr = res.solutions["W000"].trajectories["W0F0"]
     expected = flight_ops_cost(tr, 90.0, ENV.cost_weights)
     assert expected == pytest.approx(tr.fuel_kg + 1.5 * 10.0 + 15.0)  # includes token cost
     stats = res.motif_archive._buckets[("ENT", 0)][chain_for(1)]
     assert stats.mean_cost == pytest.approx(expected)
+
+
+def test_motif_archive_excludes_tactical_vectors_by_default(calls) -> None:
+    wave = make_wave(0)
+    calls(lambda wv, w, config, archive, n: solution(wv, 1, w))
+    res = p1.run_phase1([wave], ENV, SIM, config=_cfg(explore_iters=1, mm_iters=0))
+    assert res.motif_archive.size() == 0
+
+
+def test_intercept_reuse_generates_shared_fix_candidates_and_compiles() -> None:
+    from mountaincarve.inner.candidates import DonorRoute, generate_candidates
+    from mountaincarve.inner.grammar import Fix
+    from mountaincarve.inner.simulator import build_edit_geometry
+    from mountaincarve.monitor.serialize import chain_view
+
+    flight = ArrivalFlight(
+        flight_id="f_far",
+        entry_fix="NW",
+        entry_time_s=0.0,
+        entry_x_nm=-33.4,
+        entry_y_nm=-18.2,
+        entry_alt_ft=11000.0,
+        entry_cas_kt=250.0,
+    )
+    donor = DonorRoute(
+        entry_fix="NW",
+        fixes=(Fix(-24.0, -24.0), Fix(-18.0, -15.0), Fix(-12.0, -6.0)),
+        s_join_nm=6.0,
+        support=10,
+    )
+    cands = generate_candidates(
+        flight,
+        45.0,
+        rng=np.random.default_rng(0),
+        n_candidates=32,
+        donors=(donor,),
+    )
+    fix_cands = [c for c in cands if any(isinstance(s, Fix) for s in c.structural)]
+    assert fix_cands, "expected intercept-and-reuse Fix candidates"
+    geom = build_edit_geometry(flight, fix_cands[0])
+    assert geom.valid
+    view = chain_view(fix_cands[0])
+    assert any(t["kind"] == "Fix" for t in view["tokens"])
 
 
 def _archive_snapshot(res: p1.Phase1Result):
@@ -360,7 +411,7 @@ def test_archive_independent_of_wave_order_within_iteration(calls) -> None:
         return solution(wave, row, w, extra_fuel=float(idx))
 
     calls(fn)
-    cfg = _cfg(explore_iters=2, mm_iters=0)
+    cfg = _cfg(explore_iters=2, mm_iters=0, motif_structural_only=False)
     a = p1.run_phase1(waves, ENV, SIM, config=cfg)
     b = p1.run_phase1(list(reversed(waves)), ENV, SIM, config=cfg)
     c = p1.run_phase1(waves[2:] + waves[:2], ENV, SIM, config=cfg)

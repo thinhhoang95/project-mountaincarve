@@ -129,8 +129,12 @@ def chain_view(chain: Any) -> dict[str, Any]:
     toks = []
     parts = []
     for wp in getattr(chain, "structural", ()):
-        toks.append({"kind": "Dogleg", "s": wp.s, "d_nm": wp.d_nm})
-        parts.append(f"OFFSET {wp.d_nm:+.1f}nm at {wp.s:.2f}")
+        if hasattr(wp, "x_nm"):
+            toks.append({"kind": "Fix", "x_nm": wp.x_nm, "y_nm": wp.y_nm})
+            parts.append(f"FIX ({wp.x_nm:.1f},{wp.y_nm:.1f})")
+        else:
+            toks.append({"kind": "Dogleg", "s": wp.s, "d_nm": wp.d_nm})
+            parts.append(f"OFFSET {wp.d_nm:+.1f}nm at {wp.s:.2f}")
     for t in getattr(chain, "tokens", ()):
         name = type(t).__name__
         d = clean(t)

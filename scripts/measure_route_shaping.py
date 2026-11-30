@@ -16,17 +16,17 @@ import numpy as np
 
 from mountaincarve.adsb.waves import load_all_demand, make_kdfw_18r_env
 from mountaincarve.env import ArrivalFlight, ArrivalWave, WindSpec, _outside_final_runs, wave_occupancy
-from mountaincarve.inner.grammar import Arc, Dogleg, EditChain, Speed, StabilizedJoin, Vector
+from mountaincarve.inner.grammar import Arc, Dogleg, EditChain, Fix, Speed, StabilizedJoin, Vector
 from mountaincarve.inner.simulator import StrangetideSimulator
 
 
 def decode_chain(row):
-    types = {"Arc": Arc, "Speed": Speed, "Vector": Vector, "Dogleg": Dogleg}
+    types = {"Arc": Arc, "Speed": Speed, "Vector": Vector, "Dogleg": Dogleg, "Fix": Fix}
     parts = [types[t["kind"]](**{k: v for k, v in t.items() if k != "kind"})
              for t in row["tokens"]]
-    return EditChain(tuple(t for t in parts if not isinstance(t, Dogleg)),
+    return EditChain(tuple(t for t in parts if not isinstance(t, (Dogleg, Fix))),
                      StabilizedJoin(**row["join"]),
-                     tuple(t for t in parts if isinstance(t, Dogleg)))
+                     tuple(t for t in parts if isinstance(t, (Dogleg, Fix))))
 
 
 def signature(tr, exclude):
