@@ -458,3 +458,65 @@ def test_enforce_branch_budget_preserves_wave_completion_and_support():
     assert not broken
     assert len(log) == 1 and log[0].branch_id == "X_B1" and log[0].pruned
 
+
+def test_select_centerline_rejects_bent_outlier_even_with_higher_rho():
+    # 4 flights on the main trunk + 1 bent outlier 3 NM away; outlier has higher rho
+    trunk_pts = flow(y0=15.0)
+    bent_pts = [(-50.0, 15.0, 10000.0), (-25.0, 22.0, 7500.0), (-8.0, 0.0, 4000.0), (0.0, 0.0, 3000.0)]
+    trajs = [traj(f"t{i}", trunk_pts) for i in range(4)] + [traj("out", bent_pts)]
+    rho = GRID.zeros()
+    k = GRID.cell_index(trajs[-1].xyz[:, 0], trajs[-1].xyz[:, 1], trajs[-1].xyz[:, 2])
+    ok = k[:, 0] >= 0
+    rho[k[ok, 0], k[ok, 1], k[ok, 2]] = 10.0
+    idx = ex._select_centerline(_items(trajs), GRID, rho, 6.75)
+    assert idx in (0, 1, 2, 3)
+
+
+def test_multi_entry_feeder_creates_shared_merge_fix_on_trunk():
+    # Two entry points ~8.6 NM apart converging onto the same valid trunk
+    t_main = traj(
+        "m0",
+        [(-45.0, -25.0, 10000.0), (-25.0, -14.0, 7500.0), (-8.0, -2.0, 4000.0), (-4.0, 0.0, 3500.0), (0.0, 0.0, 3000.0)],
+    )
+    t_feed = traj(
+        "f0",
+        [(-50.0, -18.0, 10000.0), (-25.0, -14.0, 7500.0), (-8.0, -2.0, 4000.0), (-4.0, 0.0, 3500.0), (0.0, 0.0, 3000.0)],
+    )
+    tg = TransitionGraph()
+    for t in (t_main, t_feed):
+        tg.add_trajectory(t.xyz, GRID)
+    cl = _items([t_main, t_main, t_feed])
+    trunk, _ = ex._fit_cluster_branch(
+        "NW",
+        "NW_B0",
+        cl,
+        0,
+        ENV,
+        tg,
+        join_stations={("W0", "m0"): 4.0},
+        rdp_eps_nm=1.8,
+        fit_rf=True,
+        min_final_nm=4.0,
+        max_cas_kt=280.0,
+        max_dev_nm=4.0,
+        min_transition_support=0.6,
+        min_turn_support=0.5,
+    )
+    out = ex._add_multi_entry_feeders(
+        [trunk],
+        {"NW_B0": cl},
+        {},
+        ENV,
+        tg,
+        None,
+        6.75,
+        entry_capture_nm=6.0,
+    )
+    assert len(out) == 2
+    ids = {b.branch_id for b in out}
+    assert ids == {"NW_B0", "NW_B0F"}
+    # Both branches share the exact merge waypoint and downstream trunk nodes
+    shared_idents = {n.ident for n in out[0].nodes} & {n.ident for n in out[1].nodes}
+    assert any("_M" in ident for ident in shared_idents)
+
+

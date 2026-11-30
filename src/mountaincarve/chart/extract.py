@@ -604,11 +604,21 @@ def _cluster_stream_trajectories(
     return kept
 
 
-def _mean_rho_along(xyz: NDArray[np.float64], grid: Grid3D, rho: Any) -> float:
-    """Mean ``rho`` over the in-grid subdivided points of a path (0 if none / shape mismatch)."""
+def _mean_rho_along(
+    xyz: NDArray[np.float64],
+    grid: Grid3D,
+    rho: Any,
+    *,
+    exclude_final_nm: float = 4.5,
+) -> float:
+    """Mean upstream ``rho`` over in-grid subdivided points (0 if none / shape mismatch)."""
     if rho is None or tuple(np.shape(rho)) != grid.shape:
         return 0.0
     pts = _subdivide_xyz(xyz, grid)
+    if exclude_final_nm > 0.0:
+        up = ~((pts[:, 0] >= -exclude_final_nm) & (np.abs(pts[:, 1]) <= 1.0))
+        if np.any(up):
+            pts = pts[up]
     idx = grid.cell_index(pts[:, 0], pts[:, 1], pts[:, 2])
     ok = idx[:, 0] >= 0
     if not np.any(ok):
@@ -616,21 +626,44 @@ def _mean_rho_along(xyz: NDArray[np.float64], grid: Grid3D, rho: Any) -> float:
     return float(np.mean(np.asarray(rho)[idx[ok, 0], idx[ok, 1], idx[ok, 2]]))
 
 
-def _select_centerline(
+def _member_rank_scores(
     cluster: list[StreamItem], grid: Grid3D, rho: Any, alt_weight_nm_per_kft: float
-) -> int:
-    """Index of the observed member with the highest mean ``rho``; ties -> cluster medoid."""
-    if len(cluster) == 1:
-        return 0
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return ``(mean_dist_to_cluster, upstream_mean_rho)`` for each member of ``cluster``."""
+    n = len(cluster)
+    if n == 1:
+        return np.zeros(1, dtype=float), np.array(
+            [_mean_rho_along(np.asarray(cluster[0][1].xyz, dtype=float), grid, rho)], dtype=float
+        )
     sigs = [_traj_signature(tr) for _, tr, _ in cluster]
     dist_sum = np.array(
-        [sum(_signature_distance(s, o, alt_weight_nm_per_kft) for o in sigs) for s in sigs]
+        [sum(_signature_distance(s, o, alt_weight_nm_per_kft) for o in sigs) for s in sigs],
+        dtype=float,
     )
+    mean_dist = dist_sum / (n - 1)
     scores = np.array(
-        [_mean_rho_along(np.asarray(tr.xyz, dtype=float), grid, rho) for _, tr, _ in cluster]
+        [_mean_rho_along(np.asarray(tr.xyz, dtype=float), grid, rho) for _, tr, _ in cluster],
+        dtype=float,
     )
-    top = np.flatnonzero(scores >= scores.max() - 1e-12)
-    return int(top[np.argmin(dist_sum[top])])
+    return mean_dist, scores
+
+
+def _select_centerline(
+    cluster: list[StreamItem],
+    grid: Grid3D,
+    rho: Any,
+    alt_weight_nm_per_kft: float,
+    *,
+    medoid_band_nm: float = 0.75,
+) -> int:
+    """Index of the highest-upstream-``rho`` member within ``medoid_band_nm`` of the medoid."""
+    if len(cluster) == 1:
+        return 0
+    mean_dist, scores = _member_rank_scores(cluster, grid, rho, alt_weight_nm_per_kft)
+    core = np.flatnonzero(mean_dist <= mean_dist.min() + medoid_band_nm + 1e-12)
+    core_scores = scores[core]
+    top = core[core_scores >= core_scores.max() - 1e-12]
+    return int(top[np.argmin(mean_dist[top])])
 
 
 def _dedup_xyz(xyz: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -710,9 +743,10 @@ def _select_cluster_representatives(
     selected = [_select_centerline(cl, grid, rho, alt_weight_nm_per_kft) for cl in clusters]
     if entry_capture_nm is not None and clusters:
         # Prefer an observed representative that covers previously stranded
-        # entries. Keep the density-selected route on ties. Every replacement
-        # strictly increases the union of entries captured by the fixed IFs.
+        # entries. Among members achieving the best coverage, prefer the medoid
+        # core / highest upstream density rather than an edge outlier.
         entries = np.array([tr.xyz[0, :2] for _, tr, _ in all_items])
+        ranks = [_member_rank_scores(cl, grid, rho, alt_weight_nm_per_kft) for cl in clusters]
         cover = [
             np.linalg.norm(
                 entries[None, :, :] - np.array([tr.xyz[0, :2] for _, tr, _ in cl])[:, None, :],
@@ -730,8 +764,11 @@ def _select_cluster_representatives(
                     if j != i:
                         other |= cover[j][k]
                 scores = (members | other).sum(axis=1)
-                k = int(scores.argmax())
-                if scores[k] > scores[selected[i]]:
+                best_cov = int(scores.max())
+                if best_cov > int(scores[selected[i]]):
+                    tied = np.flatnonzero(scores == best_cov)
+                    md, rh = ranks[i]
+                    k = int(min(tied, key=lambda idx: (round(float(md[idx]), 1), -float(rh[idx]), int(idx))))
                     selected[i] = k
                     changed = True
     return selected
@@ -1012,6 +1049,324 @@ def _enforce_branch_budget(
     return chart, log, broken
 
 
+def _insert_merge_fix_on_trunk(
+    trunk: ChartBranch,
+    leg_idx: int,
+    px: float,
+    py: float,
+    merge_ident: str,
+    *,
+    min_leg_nm: float = PROTO_MIN_LEG_NM,
+) -> tuple[ChartBranch, int] | None:
+    """Insert (or reuse) a shared TF merge fix ``(px, py)`` on straight leg ``leg_idx-1 -> leg_idx``.
+
+    Returns ``(updated_trunk, merge_node_index)`` or ``None`` if splitting violates ``min_leg_nm``
+    or targets an RF/final leg.
+    """
+    nodes = list(trunk.nodes)
+    if leg_idx < 1 or leg_idx >= len(nodes) - 1:
+        return None
+    p0, p1 = nodes[leg_idx - 1], nodes[leg_idx]
+    if p1.kind != "TF":
+        return None
+    d0 = math.hypot(px - p0.x_nm, py - p0.y_nm)
+    d1 = math.hypot(p1.x_nm - px, p1.y_nm - py)
+    # Reuse existing node if close enough (never reuse IF, JOIN/FAF, or an RF entry tangent)
+    if d1 < min_leg_nm and leg_idx <= len(nodes) - 3 and nodes[leg_idx + 1].kind != "RF":
+        return trunk, leg_idx
+    if d0 < min_leg_nm and leg_idx - 1 >= 1 and nodes[leg_idx].kind != "RF":
+        return trunk, leg_idx - 1
+    if d0 < min_leg_nm or d1 < min_leg_nm:
+        return None
+    seg_len = math.hypot(p1.x_nm - p0.x_nm, p1.y_nm - p0.y_nm)
+    if seg_len < 1e-6:
+        return None
+    frac = min(1.0, max(0.0, d0 / seg_len))
+    m_node = WaypointNode(px, py, kind="TF", ident=merge_ident)
+    new_nodes = tuple(nodes[:leg_idx] + [m_node] + nodes[leg_idx:])
+    new_alts = trunk.alt_profile_ft
+    if new_alts is not None and len(new_alts) == len(nodes):
+        mz = float(new_alts[leg_idx - 1] + frac * (new_alts[leg_idx] - new_alts[leg_idx - 1]))
+        new_alts = tuple(list(new_alts[:leg_idx]) + [mz] + list(new_alts[leg_idx:]))
+    return dataclasses.replace(trunk, nodes=new_nodes, alt_profile_ft=new_alts), leg_idx
+
+
+def _find_trunk_merge_point(
+    feeder_xy: NDArray[np.float64],
+    trunk: ChartBranch,
+    *,
+    min_leg_nm: float = PROTO_MIN_LEG_NM,
+    merge_tol_nm: float = 2.5,
+    max_turn_deg: float = 65.0,
+) -> tuple[int, float, float] | None:
+    """Locate the earliest legal merge point ``(leg_idx, mx, my)`` on ``trunk``'s straight TF legs."""
+    nodes = trunk.nodes
+    fx0, fy0 = float(feeder_xy[0, 0]), float(feeder_xy[0, 1])
+    best_close: tuple[float, int, float, float] | None = None
+    best_fallback: tuple[float, int, float, float] | None = None
+
+    for leg_idx in range(1, len(nodes) - 1):
+        p0, p1 = nodes[leg_idx - 1], nodes[leg_idx]
+        if p1.kind != "TF":
+            continue
+        vx, vy = p1.x_nm - p0.x_nm, p1.y_nm - p0.y_nm
+        seg_len = math.hypot(vx, vy)
+        if seg_len < 1e-6:
+            continue
+        trunk_hdg = math.atan2(vy, vx)
+        # Candidate points along this straight leg (including its end node p1 if before JOIN)
+        n_steps = max(2, int(math.ceil(seg_len / 1.0)))
+        for k in range(1, n_steps + 1):
+            t = k / n_steps
+            mx = p0.x_nm + t * vx
+            my = p0.y_nm + t * vy
+            if math.hypot(mx - fx0, my - fy0) < min_leg_nm:
+                continue
+            d_start = t * seg_len
+            d_end = (1.0 - t) * seg_len
+            if not (
+                (d_start >= min_leg_nm and d_end >= min_leg_nm)
+                or (d_end < 1e-6 and leg_idx <= len(nodes) - 3 and nodes[leg_idx + 1].kind != "RF")
+            ):
+                continue
+            in_hdg = math.atan2(my - fy0, mx - fx0)
+            turn = abs(math.degrees(math.remainder(trunk_hdg - in_hdg, math.tau)))
+            if turn > max_turn_deg:
+                continue
+            dists = np.hypot(feeder_xy[:, 0] - mx, feeder_xy[:, 1] - my)
+            d_min = float(np.min(dists))
+            if d_min <= merge_tol_nm:
+                # Earliest point along the feeder that reaches the trunk
+                hit_i = int(np.flatnonzero(dists <= merge_tol_nm)[0])
+                cand = (float(hit_i), leg_idx, mx, my)
+                if best_close is None or cand[0] < best_close[0]:
+                    best_close = cand
+            elif best_fallback is None or d_min < best_fallback[0]:
+                best_fallback = (d_min, leg_idx, mx, my)
+    chosen = best_close or best_fallback
+    return (chosen[1], chosen[2], chosen[3]) if chosen is not None else None
+
+
+def _add_multi_entry_feeders(
+    branches: list[ChartBranch],
+    branch_clusters: dict[str, list[StreamItem]],
+    fit_notes: dict[str, str],
+    env: TmaEnvironment,
+    tg: TransitionGraph,
+    rho: Any,
+    alt_weight_nm_per_kft: float,
+    *,
+    entry_capture_nm: float,
+    min_leg_nm: float = PROTO_MIN_LEG_NM,
+    min_final_nm: float = PROTO_MIN_FINAL_NM,
+    max_cas_kt: float = 280.0,
+) -> list[ChartBranch]:
+    """Split multi-entry trunk clusters into Y-feeders merging onto a shared trunk fix."""
+    from mountaincarve.chart.validate import validate_branch
+
+    out = list(branches)
+    merge_counter: dict[str, int] = defaultdict(int)
+    additions: list[ChartBranch] = []
+    for idx, trunk in enumerate(out):
+        cl = branch_clusters.get(trunk.branch_id)
+        if not cl or len(cl) < 2 or len(trunk.nodes) < 3:
+            continue
+        if_xy = np.array([trunk.nodes[0].x_nm, trunk.nodes[0].y_nm])
+        uncovered = [
+            item
+            for item in cl
+            if float(np.hypot(item[1].xyz[0, 0] - if_xy[0], item[1].xyz[0, 1] - if_xy[1]))
+            > entry_capture_nm
+        ]
+        if not uncovered:
+            continue
+        ci = _select_centerline(uncovered, env.grid, rho, alt_weight_nm_per_kft)
+        f_xyz = _dedup_xyz(np.asarray(uncovered[ci][1].xyz, dtype=float))
+        found = _find_trunk_merge_point(f_xyz[:, :2], trunk, min_leg_nm=min_leg_nm)
+        if found is None:
+            continue
+        leg_idx, mx, my = found
+        m_ident = f"{trunk.entry_fix}_M{merge_counter[trunk.entry_fix]}"
+        inserted = _insert_merge_fix_on_trunk(
+            trunk, leg_idx, mx, my, m_ident, min_leg_nm=min_leg_nm
+        )
+        if inserted is None:
+            continue
+        new_trunk, m_pos = inserted
+        feeder_bid = f"{trunk.branch_id}F"
+        feeder_if = WaypointNode(
+            float(f_xyz[0, 0]), float(f_xyz[0, 1]), kind="IF", ident=f"{feeder_bid}0"
+        )
+        feeder_nodes = (feeder_if, *new_trunk.nodes[m_pos:])
+        feeder_alts = (
+            (float(f_xyz[0, 2]), *new_trunk.alt_profile_ft[m_pos:])
+            if new_trunk.alt_profile_ft is not None
+            else None
+        )
+        fitted_xyz = _nodes_xyz(feeder_nodes, feeder_alts) if feeder_alts is not None else None
+        sup, tsup = _transition_support(fitted_xyz, env.grid, tg) if fitted_xyz is not None else (math.nan, math.nan)
+        dev = _max_deviation_nm(fitted_xyz[:, :2], f_xyz[:, :2]) if fitted_xyz is not None else math.nan
+        feeder = ChartBranch(
+            branch_id=feeder_bid,
+            entry_fix=trunk.entry_fix,
+            nodes=feeder_nodes,
+            support_count=len(uncovered),
+            wave_ids=tuple(sorted({wid for wid, _, _ in uncovered})),
+            median_delay_s=float(np.median([d for _, _, d in uncovered])),
+            alt_profile_ft=feeder_alts,
+            transition_support=sup,
+            max_dev_nm=dev,
+            turn_support=tsup,
+        )
+        # Accept only if neither the updated trunk nor the new Y-feeder introduces geometry violations
+        base_viols = len(
+            validate_branch(
+                trunk, env, max_cas_kt=max_cas_kt, min_leg_nm=min_leg_nm, min_final_nm=min_final_nm
+            )
+        )
+        new_viols = len(
+            validate_branch(
+                new_trunk,
+                env,
+                max_cas_kt=max_cas_kt,
+                min_leg_nm=min_leg_nm,
+                min_final_nm=min_final_nm,
+            )
+        )
+        feeder_viols = validate_branch(
+            feeder, env, max_cas_kt=max_cas_kt, min_leg_nm=min_leg_nm, min_final_nm=min_final_nm
+        )
+        if new_viols <= base_viols and not feeder_viols:
+            out[idx] = new_trunk
+            branch_clusters[feeder_bid] = uncovered
+            additions.append(feeder)
+            merge_counter[trunk.entry_fix] += 1
+    return out + additions
+
+
+def _snap_branches_to_trunks(
+    branches: tuple[ChartBranch, ...],
+    env: TmaEnvironment,
+    tg: TransitionGraph,
+    *,
+    min_leg_nm: float = PROTO_MIN_LEG_NM,
+    min_final_nm: float = PROTO_MIN_FINAL_NM,
+    max_cas_kt: float = 280.0,
+    merge_tol_nm: float = 2.5,
+    max_alt_diff_ft: float = 1_000.0,
+) -> tuple[ChartBranch, ...]:
+    """Snap lower-support converging branches onto shared merge fixes on higher-support trunks."""
+    from mountaincarve.chart.validate import validate_branch
+
+    out = list(branches)
+    by_stream_idx: dict[str, list[int]] = defaultdict(list)
+    for i, br in enumerate(out):
+        by_stream_idx[br.entry_fix].append(i)
+
+    for fix, idxs in by_stream_idx.items():
+        if len(idxs) < 2:
+            continue
+        # Higher-support branches act as trunks for lower-support branches
+        ordered = sorted(idxs, key=lambda i: (-out[i].support_count, out[i].branch_id))
+        m_count = sum(
+            1 for i in idxs for nd in out[i].nodes if nd.ident.startswith(f"{fix}_M")
+        )
+        for pos_s in range(1, len(ordered)):
+            si = ordered[pos_s]
+            sec = out[si]
+            if len(sec.nodes) < 3:
+                continue
+            sec_xy, sec_cum = _sample_nodes_xy(sec.nodes, step_nm=0.5)
+            sec_alts = (
+                np.interp(
+                    _cum_length(sec_xy),
+                    sec_cum + np.arange(len(sec_cum)) * 1e-9,
+                    np.asarray(sec.alt_profile_ft, dtype=float),
+                )
+                if sec.alt_profile_ft is not None
+                else None
+            )
+            for pos_t in range(pos_s):
+                ti = ordered[pos_t]
+                trunk = out[ti]
+                if trunk.support_count <= sec.support_count or len(trunk.nodes) < 3:
+                    continue
+                # Skip if already sharing a merge node with this trunk
+                trunk_xy_set = {(round(n.x_nm, 2), round(n.y_nm, 2)) for n in trunk.nodes[1:-2]}
+                if any((round(n.x_nm, 2), round(n.y_nm, 2)) in trunk_xy_set for n in sec.nodes[1:-2]):
+                    break
+                trunk_xy, trunk_cum = _sample_nodes_xy(trunk.nodes, step_nm=0.5)
+                found = _find_trunk_merge_point(
+                    sec_xy, trunk, min_leg_nm=min_leg_nm, merge_tol_nm=merge_tol_nm, max_turn_deg=55.0
+                )
+                if found is None:
+                    continue
+                leg_idx, mx, my = found
+                # Verify sec actually stays close to trunk after the merge point up to JOIN
+                dists_to_m = np.hypot(sec_xy[:, 0] - mx, sec_xy[:, 1] - my)
+                hit_i = int(np.argmin(dists_to_m))
+                if float(dists_to_m[hit_i]) > merge_tol_nm:
+                    continue
+                tail_sec = sec_xy[hit_i:]
+                if len(tail_sec) < 2:
+                    continue
+                # Max distance from sec's post-merge tail to trunk polyline
+                tail_dev = _max_deviation_nm(tail_sec, trunk_xy)
+                if tail_dev > merge_tol_nm + 1.0:
+                    continue
+                # Check altitude compatibility at merge point
+                if sec_alts is not None and trunk.alt_profile_ft is not None:
+                    trunk_alts = np.interp(
+                        _cum_length(trunk_xy),
+                        trunk_cum + np.arange(len(trunk_cum)) * 1e-9,
+                        np.asarray(trunk.alt_profile_ft, dtype=float),
+                    )
+                    t_hit = int(np.argmin(np.hypot(trunk_xy[:, 0] - mx, trunk_xy[:, 1] - my)))
+                    if abs(float(sec_alts[hit_i]) - float(trunk_alts[t_hit])) > max_alt_diff_ft:
+                        continue
+                m_ident = f"{fix}_M{m_count}"
+                inserted = _insert_merge_fix_on_trunk(
+                    trunk, leg_idx, mx, my, m_ident, min_leg_nm=min_leg_nm
+                )
+                if inserted is None:
+                    continue
+                new_trunk, m_pos = inserted
+                # Build snapped sec: keep sec's IF (and any upstream TF nodes clearly before M)
+                new_sec_nodes = (sec.nodes[0], *new_trunk.nodes[m_pos:])
+                new_sec_alts = (
+                    (float(sec.alt_profile_ft[0]), *new_trunk.alt_profile_ft[m_pos:])
+                    if sec.alt_profile_ft is not None and new_trunk.alt_profile_ft is not None
+                    else sec.alt_profile_ft
+                )
+                snapped = dataclasses.replace(sec, nodes=new_sec_nodes, alt_profile_ft=new_sec_alts)
+                base_t_v = len(
+                    validate_branch(
+                        trunk, env, max_cas_kt=max_cas_kt, min_leg_nm=min_leg_nm, min_final_nm=min_final_nm
+                    )
+                )
+                new_t_v = len(
+                    validate_branch(
+                        new_trunk, env, max_cas_kt=max_cas_kt, min_leg_nm=min_leg_nm, min_final_nm=min_final_nm
+                    )
+                )
+                base_s_v = len(
+                    validate_branch(
+                        sec, env, max_cas_kt=max_cas_kt, min_leg_nm=min_leg_nm, min_final_nm=min_final_nm
+                    )
+                )
+                new_s_v = len(
+                    validate_branch(
+                        snapped, env, max_cas_kt=max_cas_kt, min_leg_nm=min_leg_nm, min_final_nm=min_final_nm
+                    )
+                )
+                if new_t_v <= base_t_v and new_s_v <= base_s_v:
+                    out[ti] = new_trunk
+                    out[si] = snapped
+                    m_count += 1
+                    break
+    return tuple(out)
+
+
 def _with_geometry_violations(
     chart: ProcedureChart, env: TmaEnvironment, max_cas_kt: float
 ) -> ProcedureChart:
@@ -1120,6 +1475,21 @@ def extract_chart(
                 fit_notes[bid] = note
             branch_clusters[bid] = cl
             branches.append(br)
+
+    if capture_nm is not None and branches:
+        branches = _add_multi_entry_feeders(
+            branches,
+            branch_clusters,
+            fit_notes,
+            env,
+            tg,
+            phase1.rho,
+            w,
+            entry_capture_nm=capture_nm,
+            min_leg_nm=PROTO_MIN_LEG_NM,
+            min_final_nm=min_final,
+            max_cas_kt=max_cas_kt,
+        )
 
     chart = ProcedureChart(
         name=name,
@@ -1239,9 +1609,36 @@ def extract_chart(
         if b.branch_id in fit_notes:
             final_notes.append(fit_notes[b.branch_id])
 
+    snapped_branches = _snap_branches_to_trunks(
+        chart.branches,
+        env,
+        tg,
+        min_leg_nm=PROTO_MIN_LEG_NM,
+        min_final_nm=min_final,
+        max_cas_kt=max_cas_kt,
+    )
+    # Remove any merge waypoint ident (*_M*) that is no longer shared by >= 2 retained branches
+    ident_counts = Counter(nd.ident for b in snapped_branches for nd in b.nodes if "_M" in nd.ident)
+    cleaned_branches: list[ChartBranch] = []
+    for b in snapped_branches:
+        keep_idx = [
+            i
+            for i, nd in enumerate(b.nodes)
+            if not ("_M" in nd.ident and ident_counts[nd.ident] < 2)
+        ]
+        if len(keep_idx) < len(b.nodes):
+            new_nodes = tuple(b.nodes[i] for i in keep_idx)
+            new_alts = (
+                tuple(b.alt_profile_ft[i] for i in keep_idx)
+                if b.alt_profile_ft is not None
+                else None
+            )
+            cleaned_branches.append(dataclasses.replace(b, nodes=new_nodes, alt_profile_ft=new_alts))
+        else:
+            cleaned_branches.append(b)
     pruned = ProcedureChart(
         name=chart.name,
-        branches=chart.branches,
+        branches=tuple(cleaned_branches),
         transition_graph=tg,
         pruning_log=tuple(log),
         unassigned=tuple(final_unassigned),
