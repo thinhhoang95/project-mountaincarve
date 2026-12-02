@@ -152,7 +152,7 @@ def summarize_policy(
         # Upstream corridor reuse strictly excluding mandatory stabilized final segment
         exclude_nm = env.faf_gate.min_stabilized_nm + 0.5
         rho_up = sum(
-            wave_occupancy(e.trajectories, env.grid, exclude_final_nm=exclude_nm)
+            wave_occupancy(e.trajectories, env.grid, exclude_final_nm=exclude_nm, env=env)
             for e in scored
         ) / len(scored)
         occ_cells = int(np.sum(rho_up > 1e-6))

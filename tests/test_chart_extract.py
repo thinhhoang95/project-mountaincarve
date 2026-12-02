@@ -520,3 +520,116 @@ def test_multi_entry_feeder_creates_shared_merge_fix_on_trunk():
     assert any("_M" in ident for ident in shared_idents)
 
 
+def test_deconflict_crossing_altitudes_resolves_violation_and_sets_windows():
+    from mountaincarve.chart.validate import validate_chart
+    from mountaincarve.frame import FafFrame
+    from mountaincarve.inner.simulator import nodes_to_flight_plan
+
+    # Two branches crossing at (-15, 0) at nearly identical altitude (~8000 ft)
+    b0 = ChartBranch(
+        "NW_B0",
+        "NW",
+        (
+            WaypointNode(-30.0, 10.0, "IF", ident="NW0"),
+            WaypointNode(-15.0, -5.0, "TF", ident="NW1"),
+            WaypointNode(-4.0, 0.0, "TF", ident="JOIN"),
+            WaypointNode(0.0, 0.0, "TF", ident="FAF"),
+        ),
+        support_count=10,
+        alt_profile_ft=(12000.0, 7500.0, 4000.0, 3000.0),
+    )
+    b1 = ChartBranch(
+        "SW_B0",
+        "SW",
+        (
+            WaypointNode(-30.0, -10.0, "IF", ident="SW0"),
+            WaypointNode(-15.0, 5.0, "TF", ident="SW1"),
+            WaypointNode(-4.0, 0.0, "TF", ident="JOIN"),
+            WaypointNode(0.0, 0.0, "TF", ident="FAF"),
+        ),
+        support_count=2,
+        alt_profile_ft=(12000.0, 7600.0, 4000.0, 3000.0),
+    )
+    chart = ProcedureChart("cross_test", (b0, b1))
+    before = [v for v in validate_chart(chart, ENV) if v.kind == "crossing_altitude"]
+    assert len(before) >= 1
+
+    fixed = ex.deconflict_crossing_altitudes(chart, ENV)
+    after = [v for v in validate_chart(fixed, ENV) if v.kind == "crossing_altitude"]
+    assert after == []
+    assert not any(m.startswith("crossing_altitude:") for m in fixed.validation)
+    # At least one waypoint now carries an explicit altitude window compiled into FlightPlan
+    constrained = [
+        nd for br in fixed.branches for nd in br.nodes if nd.alt_min_ft is not None or nd.alt_max_ft is not None
+    ]
+    assert len(constrained) >= 1
+    frame = FafFrame(faf_lat=32.9, faf_lon=-97.04, runway_heading_deg=180.0)
+    assert any(
+        leg.altitude is not None
+        for br in fixed.branches
+        for leg in nodes_to_flight_plan(br.nodes, frame, plan_id="test_aw").legs
+    )
+
+
+def test_deconflict_preserves_monotonicity_and_entry_floor_cap():
+    """Never create upstream alt_max_ft < downstream alt_min_ft or floors above max_alt_min_ft."""
+    # Case 1: Existing downstream alt_min_ft=7000 must prevent pushing an upstream node down to <= 4500
+    br = ChartBranch(
+        "SE_B0",
+        "SE",
+        (
+            WaypointNode(25.0, 20.0, "IF", ident="SE0"),
+            WaypointNode(0.0, 10.0, "TF", ident="SE1"),
+            WaypointNode(-8.0, 4.0, "TF", ident="TAN", alt_min_ft=7000.0),
+            WaypointNode(-4.0, 0.0, "TF", ident="JOIN"),
+            WaypointNode(0.0, 0.0, "TF", ident="FAF"),
+        ),
+        support_count=3,
+        alt_profile_ft=(15000.0, 8000.0, 7000.0, 4000.0, 3100.0),
+    )
+    res = ex._nudge_branch_altitude(br, 26.9, 0.0, 10.0, -3500.0, ENV)
+    if res is not None:
+        upd, _ = res
+        # Verify global monotonicity: every upstream max >= every downstream min
+        for i_up in range(len(upd.nodes)):
+            if upd.nodes[i_up].alt_max_ft is None:
+                continue
+            for j_dn in range(i_up, len(upd.nodes)):
+                if upd.nodes[j_dn].alt_min_ft is not None:
+                    assert upd.nodes[i_up].alt_max_ft >= upd.nodes[j_dn].alt_min_ft
+
+    # Case 2: Near-entry crossing at 15,000 ft must never set alt_min_ft above max_alt_min_ft (8,500 ft)
+    s0 = ChartBranch(
+        "SW_B0",
+        "SW",
+        (
+            WaypointNode(30.3, -22.9, "IF", ident="SW0"),
+            WaypointNode(-5.6, -8.2, "TF", ident="TAN"),
+            WaypointNode(-4.0, 0.0, "TF", ident="JOIN"),
+            WaypointNode(0.0, 0.0, "TF", ident="FAF"),
+        ),
+        support_count=10,
+        alt_profile_ft=(15000.0, 6000.0, 3800.0, 3100.0),
+    )
+    s1 = ChartBranch(
+        "SW_B1",
+        "SW",
+        (
+            WaypointNode(30.6, -22.6, "IF", ident="SW1"),
+            WaypointNode(6.0, -22.0, "TF", ident="SW1A"),
+            WaypointNode(-5.6, -8.2, "TF", ident="TAN"),
+            WaypointNode(-4.0, 0.0, "TF", ident="JOIN"),
+            WaypointNode(0.0, 0.0, "TF", ident="FAF"),
+        ),
+        support_count=5,
+        alt_profile_ft=(15000.0, 12000.0, 6000.0, 3800.0, 3100.0),
+    )
+    fixed = ex.deconflict_crossing_altitudes(ProcedureChart("near_entry", (s0, s1)), ENV)
+    for b in fixed.branches:
+        for nd in b.nodes:
+            if nd.alt_min_ft is not None:
+                assert nd.alt_min_ft <= 8_500.0 + 1e-6
+
+
+
+

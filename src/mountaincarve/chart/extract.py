@@ -15,14 +15,24 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from mountaincarve.env import TmaEnvironment, Trajectory4D
+from mountaincarve.env import (
+    ArrivalWave,
+    RunwaySpec,
+    TmaEnvironment,
+    Trajectory4D,
+    WindSpec,
+    env_is_multi_runway,
+    env_runway_spec,
+    env_same_runway,
+    env_stream_key,
+)
 from mountaincarve.grid import Grid3D
 from mountaincarve.inner.simulator import (StrangetideSimulator, WaypointNode, filleted_approach,
     min_turn_radius_nm, nodes_polyline, tangent_final, leg_length_nm)
@@ -135,6 +145,7 @@ class ChartBranch:
     transition_support: float = math.nan  # fraction of fitted-path cell edges seen in tg
     max_dev_nm: float = math.nan  # max lateral deviation of fitted path from source centerline
     turn_support: float = math.nan  # fraction of fitted-path turn triples seen in tg
+    runway: str = ""  # target runway ident (empty = env's default/single runway)
 
     @property
     def n_legs(self) -> int:
@@ -164,6 +175,7 @@ class PruningDecision:
     reason: str
     replays: tuple[WaveReplayRecord, ...] = ()
     worst_degradation_frac: float | None = None
+    runway: str = ""
 
 
 @dataclass(frozen=True)
@@ -173,6 +185,7 @@ class UnassignedFlight:
     wave_id: str
     flight_id: str
     entry_fix: str
+    runway: str = ""
 
 
 @dataclass(frozen=True)
@@ -186,8 +199,14 @@ class ProcedureChart:
     unassigned: tuple[UnassignedFlight, ...] = ()
     validation: tuple[str, ...] = ()
 
-    def branches_for(self, entry_fix: str) -> list[ChartBranch]:
-        return [b for b in self.branches if b.entry_fix == entry_fix]
+    def branches_for(self, entry_fix: str, runway: str | None = None) -> list[ChartBranch]:
+        if not runway:
+            return [b for b in self.branches if b.entry_fix == entry_fix]
+        return [
+            b
+            for b in self.branches
+            if b.entry_fix == entry_fix and (b.runway == runway or b.runway == "")
+        ]
 
     @property
     def branch_count(self) -> int:
@@ -293,6 +312,7 @@ def _polyline_to_chart_nodes(
     max_cas_kt: float = 280.0,
     rf_alt_ft: float = 8_000.0,
     observed_join_nm: float | None = None,
+    runway: RunwaySpec | None = None,
 ) -> tuple[WaypointNode, ...]:
     """Fit an observed prefix and a tangent RF final; score along the entire observed track.
 
@@ -303,9 +323,10 @@ def _polyline_to_chart_nodes(
     xy = np.asarray(xy, dtype=float)
     simp = _rdp_2d(xy, rdp_eps_nm)
     s_join = max(min_final_nm, observed_join_nm or min_final_nm)
-    if observed_join_nm is None and len(simp) >= 2 and np.linalg.norm(simp[-1]) < 1e-6:
+    lsimp = runway.to_local_xy(simp) if runway is not None else simp
+    if observed_join_nm is None and len(lsimp) >= 2 and np.linalg.norm(lsimp[-1]) < 1e-6:
         # An already straight observed leg can establish a longer final.
-        for x, y in simp[-2::-1]:
+        for x, y in lsimp[-2::-1]:
             if abs(y) > 1e-6 or x >= 0:
                 break
             s_join = max(s_join, -x)
@@ -325,9 +346,9 @@ def _polyline_to_chart_nodes(
         while r <= max(radius*2, 2*float(np.linalg.norm(np.ptp(xy, axis=0)))):
             try:
                 if fit_rf:
-                    route = filleted_approach(origin, fixed, s_join, r)
+                    route = filleted_approach(origin, fixed, s_join, r, runway=runway)
                 else:
-                    route = [origin, *fixed, *tangent_final(last.x_nm, last.y_nm, s_join, r)]
+                    route = [origin, *fixed, *tangent_final(last.x_nm, last.y_nm, s_join, r, runway=runway)]
             except ValueError:
                 break
             lengths = [leg_length_nm(a,b) for a,b in zip(route,route[1:])]
@@ -341,7 +362,7 @@ def _polyline_to_chart_nodes(
     if best is not None:
         return best
     # Keep genuinely close-in, unchartable input diagnosable by validate_chart.
-    return tuple([origin, *tangent_final(origin.x_nm, origin.y_nm, s_join, radius)])
+    return tuple([origin, *tangent_final(origin.x_nm, origin.y_nm, s_join, radius, runway=runway)])
 
 
 # ---------------------------------------------------------------------------
@@ -503,6 +524,7 @@ def _fit_centerline(
     max_dev_nm: float = 4.0,
     min_transition_support: float = 0.6,
     min_turn_support: float = 0.5,
+    runway: RunwaySpec | None = None,
 ) -> FitResult:
     """Fit nodes to the source centerline; retry tighter/without RF if evidence disagrees."""
     attempts = [(rdp_eps_nm, fit_rf), (rdp_eps_nm * 0.5, False), (rdp_eps_nm * 0.25, False)]
@@ -520,6 +542,7 @@ def _fit_centerline(
             max_cas_kt=max_cas_kt,
             rf_alt_ft=rf_alt,
             observed_join_nm=observed_join_nm,
+            runway=runway,
         )
         alts = _node_altitudes(nodes, center_xyz)
         fitted = _nodes_xyz(nodes, alts)
@@ -610,13 +633,15 @@ def _mean_rho_along(
     rho: Any,
     *,
     exclude_final_nm: float = 4.5,
+    runway: RunwaySpec | None = None,
 ) -> float:
     """Mean upstream ``rho`` over in-grid subdivided points (0 if none / shape mismatch)."""
     if rho is None or tuple(np.shape(rho)) != grid.shape:
         return 0.0
     pts = _subdivide_xyz(xyz, grid)
     if exclude_final_nm > 0.0:
-        up = ~((pts[:, 0] >= -exclude_final_nm) & (np.abs(pts[:, 1]) <= 1.0))
+        lxy = runway.to_local_xy(pts[:, :2]) if runway is not None else pts[:, :2]
+        up = ~((lxy[:, 0] >= -exclude_final_nm) & (np.abs(lxy[:, 1]) <= 1.0))
         if np.any(up):
             pts = pts[up]
     idx = grid.cell_index(pts[:, 0], pts[:, 1], pts[:, 2])
@@ -627,13 +652,18 @@ def _mean_rho_along(
 
 
 def _member_rank_scores(
-    cluster: list[StreamItem], grid: Grid3D, rho: Any, alt_weight_nm_per_kft: float
+    cluster: list[StreamItem],
+    grid: Grid3D,
+    rho: Any,
+    alt_weight_nm_per_kft: float,
+    runway: RunwaySpec | None = None,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return ``(mean_dist_to_cluster, upstream_mean_rho)`` for each member of ``cluster``."""
     n = len(cluster)
     if n == 1:
         return np.zeros(1, dtype=float), np.array(
-            [_mean_rho_along(np.asarray(cluster[0][1].xyz, dtype=float), grid, rho)], dtype=float
+            [_mean_rho_along(np.asarray(cluster[0][1].xyz, dtype=float), grid, rho, runway=runway)],
+            dtype=float,
         )
     sigs = [_traj_signature(tr) for _, tr, _ in cluster]
     dist_sum = np.array(
@@ -642,7 +672,7 @@ def _member_rank_scores(
     )
     mean_dist = dist_sum / (n - 1)
     scores = np.array(
-        [_mean_rho_along(np.asarray(tr.xyz, dtype=float), grid, rho) for _, tr, _ in cluster],
+        [_mean_rho_along(np.asarray(tr.xyz, dtype=float), grid, rho, runway=runway) for _, tr, _ in cluster],
         dtype=float,
     )
     return mean_dist, scores
@@ -655,11 +685,12 @@ def _select_centerline(
     alt_weight_nm_per_kft: float,
     *,
     medoid_band_nm: float = 0.75,
+    runway: RunwaySpec | None = None,
 ) -> int:
     """Index of the highest-upstream-``rho`` member within ``medoid_band_nm`` of the medoid."""
     if len(cluster) == 1:
         return 0
-    mean_dist, scores = _member_rank_scores(cluster, grid, rho, alt_weight_nm_per_kft)
+    mean_dist, scores = _member_rank_scores(cluster, grid, rho, alt_weight_nm_per_kft, runway=runway)
     core = np.flatnonzero(mean_dist <= mean_dist.min() + medoid_band_nm + 1e-12)
     core_scores = scores[core]
     top = core[core_scores >= core_scores.max() - 1e-12]
@@ -692,8 +723,10 @@ def _fit_cluster_branch(
     max_dev_nm: float,
     min_transition_support: float,
     min_turn_support: float,
+    runway: str = "",
 ) -> tuple[ChartBranch, str | None]:
     """Fit one cluster's selected observed centerline into a ``ChartBranch`` and optional note."""
+    rwy = env_runway_spec(env, runway)
     center_xyz = _dedup_xyz(np.asarray(cl[ci][1].xyz, dtype=float))
     fit = _fit_centerline(
         center_xyz,
@@ -703,11 +736,12 @@ def _fit_cluster_branch(
         observed_join_nm=(join_stations or {}).get((cl[ci][0], cl[ci][1].flight_id)),
         rdp_eps_nm=rdp_eps_nm,
         fit_rf=fit_rf,
-        min_final_nm=min_final_nm,
+        min_final_nm=max(min_final_nm, float(rwy.faf_gate.min_stabilized_nm)),
         max_cas_kt=max_cas_kt,
         max_dev_nm=max_dev_nm,
         min_transition_support=min_transition_support,
         min_turn_support=min_turn_support,
+        runway=rwy,
     )
     note: str | None = None
     if not fit.passed:
@@ -727,6 +761,7 @@ def _fit_cluster_branch(
         transition_support=fit.transition_support,
         max_dev_nm=fit.max_dev_nm,
         turn_support=fit.turn_support,
+        runway=runway,
     )
     return branch, note
 
@@ -738,15 +773,20 @@ def _select_cluster_representatives(
     rho: Any,
     alt_weight_nm_per_kft: float,
     entry_capture_nm: float | None,
+    runway: RunwaySpec | None = None,
 ) -> list[int]:
     """Choose one observed representative per cluster by rho, then maximize entry coverage."""
-    selected = [_select_centerline(cl, grid, rho, alt_weight_nm_per_kft) for cl in clusters]
+    selected = [
+        _select_centerline(cl, grid, rho, alt_weight_nm_per_kft, runway=runway) for cl in clusters
+    ]
     if entry_capture_nm is not None and clusters:
         # Prefer an observed representative that covers previously stranded
         # entries. Among members achieving the best coverage, prefer the medoid
         # core / highest upstream density rather than an edge outlier.
         entries = np.array([tr.xyz[0, :2] for _, tr, _ in all_items])
-        ranks = [_member_rank_scores(cl, grid, rho, alt_weight_nm_per_kft) for cl in clusters]
+        ranks = [
+            _member_rank_scores(cl, grid, rho, alt_weight_nm_per_kft, runway=runway) for cl in clusters
+        ]
         cover = [
             np.linalg.norm(
                 entries[None, :, :] - np.array([tr.xyz[0, :2] for _, tr, _ in cl])[:, None, :],
@@ -847,7 +887,7 @@ def _prune_rare_branches(
     *,
     waves_by_id: dict[str, Any],
     universe_wave_ids: list[str],
-    stream_totals: dict[str, int],
+    stream_totals: dict[tuple[str, str], int] | dict[str, int],
     env: TmaEnvironment,
     sim: StrangetideSimulator,
     config: ChartSequencerConfig,
@@ -865,9 +905,10 @@ def _prune_rare_branches(
         return baseline[wid]
 
     for br in sorted(chart.branches, key=lambda b: b.support_count):
-        if len(chart.branches_for(br.entry_fix)) <= 1:
+        if len(chart.branches_for(br.entry_fix, br.runway or None)) <= 1:
             continue
-        frac = br.support_count / max(1, stream_totals.get(br.entry_fix, 1))
+        tot = stream_totals.get((br.entry_fix, br.runway), stream_totals.get(br.entry_fix, 1))
+        frac = br.support_count / max(1, tot)
         if frac >= rare_frac:
             continue
 
@@ -981,9 +1022,9 @@ def _enforce_branch_budget(
     baseline: dict[str, Any] = {
         wid: solve(waves_by_id[wid], chart, env, sim, config=config) for wid in universe_wave_ids
     }
-    for entry_fix in sorted({b.entry_fix for b in chart.branches}):
-        while len(chart.branches_for(entry_fix)) > max_branches_per_stream:
-            stream_branches = chart.branches_for(entry_fix)
+    for entry_fix, rwy_id in sorted({(b.entry_fix, b.runway) for b in chart.branches}):
+        while len(chart.branches_for(entry_fix, rwy_id or None)) > max_branches_per_stream:
+            stream_branches = chart.branches_for(entry_fix, rwy_id or None)
             base_ok = sum(1 for s in baseline.values() if s.chart_only_feasible)
             best_key: tuple[int, int, float, str] | None = None
             best_choice: tuple[
@@ -1097,9 +1138,14 @@ def _find_trunk_merge_point(
     *,
     min_leg_nm: float = PROTO_MIN_LEG_NM,
     merge_tol_nm: float = 2.5,
-    max_turn_deg: float = 65.0,
+    max_turn_deg: float = 35.0,
 ) -> tuple[int, float, float] | None:
-    """Locate the earliest legal merge point ``(leg_idx, mx, my)`` on ``trunk``'s straight TF legs."""
+    """Locate the earliest legal merge point ``(leg_idx, mx, my)`` on ``trunk``'s straight TF legs.
+
+    ``max_turn_deg`` defaults to 35 deg so unfilleted TF-to-TF merges stay within high-speed
+    fly-by corridor tolerances (at 275 kt / 15,000 ft, sharper unfilleted turns overshoot the
+    corridor).
+    """
     nodes = trunk.nodes
     fx0, fy0 = float(feeder_xy[0, 0]), float(feeder_xy[0, 1])
     best_close: tuple[float, int, float, float] | None = None
@@ -1114,6 +1160,9 @@ def _find_trunk_merge_point(
         if seg_len < 1e-6:
             continue
         trunk_hdg = math.atan2(vy, vx)
+        # Keep the first trunk leg long enough (>= 4 NM) that offset arrivals don't hit
+        # a sharp corner immediately after IF.
+        min_d_start = max(min_leg_nm, 4.0) if leg_idx == 1 else min_leg_nm
         # Candidate points along this straight leg (including its end node p1 if before JOIN)
         n_steps = max(2, int(math.ceil(seg_len / 1.0)))
         for k in range(1, n_steps + 1):
@@ -1125,7 +1174,7 @@ def _find_trunk_merge_point(
             d_start = t * seg_len
             d_end = (1.0 - t) * seg_len
             if not (
-                (d_start >= min_leg_nm and d_end >= min_leg_nm)
+                (d_start >= min_d_start and d_end >= min_leg_nm)
                 or (d_end < 1e-6 and leg_idx <= len(nodes) - 3 and nodes[leg_idx + 1].kind != "RF")
             ):
                 continue
@@ -1180,13 +1229,15 @@ def _add_multi_entry_feeders(
         ]
         if not uncovered:
             continue
-        ci = _select_centerline(uncovered, env.grid, rho, alt_weight_nm_per_kft)
+        rwy_spec = env_runway_spec(env, trunk.runway)
+        ci = _select_centerline(uncovered, env.grid, rho, alt_weight_nm_per_kft, runway=rwy_spec)
         f_xyz = _dedup_xyz(np.asarray(uncovered[ci][1].xyz, dtype=float))
         found = _find_trunk_merge_point(f_xyz[:, :2], trunk, min_leg_nm=min_leg_nm)
         if found is None:
             continue
         leg_idx, mx, my = found
-        m_ident = f"{trunk.entry_fix}_M{merge_counter[trunk.entry_fix]}"
+        skey = env_stream_key(env, trunk.entry_fix, trunk.runway)
+        m_ident = f"{skey}_M{merge_counter[skey]}"
         inserted = _insert_merge_fix_on_trunk(
             trunk, leg_idx, mx, my, m_ident, min_leg_nm=min_leg_nm
         )
@@ -1217,6 +1268,7 @@ def _add_multi_entry_feeders(
             transition_support=sup,
             max_dev_nm=dev,
             turn_support=tsup,
+            runway=trunk.runway,
         )
         # Accept only if neither the updated trunk nor the new Y-feeder introduces geometry violations
         base_viols = len(
@@ -1240,7 +1292,7 @@ def _add_multi_entry_feeders(
             out[idx] = new_trunk
             branch_clusters[feeder_bid] = uncovered
             additions.append(feeder)
-            merge_counter[trunk.entry_fix] += 1
+            merge_counter[skey] += 1
     return out + additions
 
 
@@ -1259,17 +1311,18 @@ def _snap_branches_to_trunks(
     from mountaincarve.chart.validate import validate_branch
 
     out = list(branches)
-    by_stream_idx: dict[str, list[int]] = defaultdict(list)
+    by_stream_idx: dict[tuple[str, str], list[int]] = defaultdict(list)
     for i, br in enumerate(out):
-        by_stream_idx[br.entry_fix].append(i)
+        by_stream_idx[(br.entry_fix, br.runway)].append(i)
 
-    for fix, idxs in by_stream_idx.items():
+    for (fix, rwy_id), idxs in by_stream_idx.items():
         if len(idxs) < 2:
             continue
+        skey = env_stream_key(env, fix, rwy_id)
         # Higher-support branches act as trunks for lower-support branches
         ordered = sorted(idxs, key=lambda i: (-out[i].support_count, out[i].branch_id))
         m_count = sum(
-            1 for i in idxs for nd in out[i].nodes if nd.ident.startswith(f"{fix}_M")
+            1 for i in idxs for nd in out[i].nodes if nd.ident.startswith(f"{skey}_M")
         )
         for pos_s in range(1, len(ordered)):
             si = ordered[pos_s]
@@ -1297,7 +1350,7 @@ def _snap_branches_to_trunks(
                     break
                 trunk_xy, trunk_cum = _sample_nodes_xy(trunk.nodes, step_nm=0.5)
                 found = _find_trunk_merge_point(
-                    sec_xy, trunk, min_leg_nm=min_leg_nm, merge_tol_nm=merge_tol_nm, max_turn_deg=55.0
+                    sec_xy, trunk, min_leg_nm=min_leg_nm, merge_tol_nm=merge_tol_nm, max_turn_deg=35.0
                 )
                 if found is None:
                     continue
@@ -1324,7 +1377,7 @@ def _snap_branches_to_trunks(
                     t_hit = int(np.argmin(np.hypot(trunk_xy[:, 0] - mx, trunk_xy[:, 1] - my)))
                     if abs(float(sec_alts[hit_i]) - float(trunk_alts[t_hit])) > max_alt_diff_ft:
                         continue
-                m_ident = f"{fix}_M{m_count}"
+                m_ident = f"{skey}_M{m_count}"
                 inserted = _insert_merge_fix_on_trunk(
                     trunk, leg_idx, mx, my, m_ident, min_leg_nm=min_leg_nm
                 )
@@ -1367,17 +1420,584 @@ def _snap_branches_to_trunks(
     return tuple(out)
 
 
+_GEOMETRY_VIOLATION_PREFIXES = (
+    "structure:",
+    "rf_geometry:",
+    "rf_radius:",
+    "min_leg:",
+    "final_alignment:",
+    "final_length:",
+    "join_angle:",
+    "keep_out:",
+    "crossing_altitude:",
+)
+
+
+def _strip_geometry_violations(validation: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(m for m in validation if not m.startswith(_GEOMETRY_VIOLATION_PREFIXES))
+
+
 def _with_geometry_violations(
     chart: ProcedureChart, env: TmaEnvironment, max_cas_kt: float
 ) -> ProcedureChart:
     """Append geometry-validator violations to ``chart.validation`` (reported, never fatal)."""
     from mountaincarve.chart.validate import validate_chart
 
+    base_validation = _strip_geometry_violations(chart.validation)
     found = validate_chart(chart, env, max_cas_kt=max_cas_kt)
     if not found:
-        return chart
+        return dataclasses.replace(chart, validation=base_validation)
     msgs = tuple(f"{v.kind}: {v.branch_id}: {v.detail}" for v in found)
-    return dataclasses.replace(chart, validation=chart.validation + msgs)
+    return dataclasses.replace(chart, validation=base_validation + msgs)
+
+
+def _nudge_branch_altitude(
+    branch: ChartBranch,
+    along_nm: float,
+    x_nm: float,
+    y_nm: float,
+    delta_ft: float,
+    env: TmaEnvironment,
+    *,
+    min_leg_nm: float = PROTO_MIN_LEG_NM,
+    max_grad_ft_per_nm: float = 280.0,
+    max_alt_min_ft: float | None = 8_500.0,
+    x_tag: int = 0,
+) -> tuple[ChartBranch, float] | None:
+    """Apply an altitude restriction on ``branch`` near ``along_nm`` by up to ``delta_ft``.
+
+    Inserts a crossing fix on a straight TF leg when both sub-legs satisfy ``min_leg_nm``;
+    otherwise adjusts the nearest interior waypoint. Strictly preserves vertical monotonicity
+    against all existing upstream ``alt_max_ft`` and downstream ``alt_min_ft`` windows so
+    an impossible climb is never created. Returns ``(updated_branch, achieved_ft)`` where
+    ``achieved_ft`` is the signed altitude shift at ``along_nm``, or ``None`` if no flyable
+    shift is available.
+    """
+    from mountaincarve.chart.validate import _sample
+
+    if branch.alt_profile_ft is None or len(branch.alt_profile_ft) != len(branch.nodes):
+        return None
+    if len(branch.nodes) < 3 or abs(delta_ft) < 1e-6:
+        return None
+
+    nodes = list(branch.nodes)
+    alts = list(float(z) for z in branch.alt_profile_ft)
+    _, node_s = _sample(branch, 0.25, densify=False)
+    total_len = float(node_s[-1])
+    if total_len <= 1e-6:
+        return None
+
+    k = int(np.searchsorted(node_s, along_nm, side="right")) - 1
+    k = max(0, min(k, len(nodes) - 2))
+    z_curr = float(np.interp(along_nm, node_s, alts))
+
+    # Prefer inserting a dedicated crossing fix on long TF legs so distant legs are untouched.
+    can_insert = (
+        k + 1 < len(nodes) - 1
+        and nodes[k + 1].kind == "TF"
+        and (along_nm - float(node_s[k])) >= min_leg_nm + 0.1
+        and (float(node_s[k + 1]) - along_nm) >= min_leg_nm + 0.1
+    )
+    if can_insert:
+        x_node = WaypointNode(x_nm, y_nm, kind="TF", ident=f"{branch.branch_id}X{x_tag}")
+        nodes.insert(k + 1, x_node)
+        alts.insert(k + 1, z_curr)
+        new_node_s = np.insert(node_s, k + 1, along_nm)
+        t_idx = k + 1
+    else:
+        candidates = [idx for idx in (k, k + 1) if 1 <= idx <= len(nodes) - 2]
+        if not candidates:
+            return None
+        # Prefer interior fixes upstream of JOIN when both bracket the crossing.
+        non_join = [idx for idx in candidates if idx < len(nodes) - 2]
+        pool = non_join or candidates
+        t_idx = min(pool, key=lambda idx: abs(float(node_s[idx]) - along_nm))
+        new_node_s = node_s
+
+    rwy_gate = env_runway_spec(env, getattr(branch, "runway", "")).faf_gate
+    entry_alt = alts[0]
+    faf_alt = max(alts[-1], float(getattr(rwy_gate, "alt_min_ft", 2500.0)))
+    s_t = float(new_node_s[t_idx])
+    rem_t = max(0.0, total_len - s_t)
+
+    # Leave deceleration room before the FAF gate when computing maximum flyable floor.
+    decel_buf_nm = 1.5
+    z_hi = min(entry_alt, faf_alt + max_grad_ft_per_nm * max(0.0, rem_t - decel_buf_nm))
+    z_lo = max(faf_alt + 100.0 * min(rem_t, 4.0), entry_alt - 320.0 * s_t)
+    # Never cap alt_min_ft above max_alt_min_ft so lower-entering flights (e.g. 9,000 ft) remain flyable.
+    if delta_ft > 0.0 and max_alt_min_ft is not None:
+        z_hi = min(z_hi, float(max_alt_min_ft))
+    # Enforce global vertical monotonicity against all upstream ceilings and downstream floors.
+    for m in range(1, t_idx + 1):
+        if nodes[m].alt_max_ft is not None:
+            z_hi = min(z_hi, float(nodes[m].alt_max_ft))
+    for m in range(t_idx, len(nodes) - 1):
+        if nodes[m].alt_min_ft is not None:
+            z_lo = max(z_lo, float(nodes[m].alt_min_ft))
+    if z_hi < z_lo + 50.0:
+        return None
+
+    # Compute the node shift needed so interpolated z at along_nm moves by delta_ft.
+    if can_insert or abs(float(new_node_s[t_idx]) - along_nm) < 1e-6:
+        weight = 1.0
+    else:
+        seg_len = max(float(new_node_s[k + 1] - new_node_s[k]), 1e-6)
+        weight = (
+            (float(new_node_s[k + 1]) - along_nm) / seg_len
+            if t_idx == k
+            else (along_nm - float(new_node_s[k])) / seg_len
+        )
+        weight = max(weight, 0.25)
+
+    target_node_z = alts[t_idx] + delta_ft / weight
+    if delta_ft > 0.0:
+        target_node_z = math.ceil(target_node_z / 100.0) * 100.0
+    else:
+        target_node_z = math.floor(target_node_z / 100.0) * 100.0
+    z_new = float(np.clip(target_node_z, z_lo, z_hi))
+    if (delta_ft > 0.0 and z_new <= alts[t_idx] + 25.0) or (
+        delta_ft < 0.0 and z_new >= alts[t_idx] - 25.0
+    ):
+        return None
+
+    nd = nodes[t_idx]
+    alts[t_idx] = z_new
+    if delta_ft > 0.0:
+        new_min = max(float(nd.alt_min_ft), z_new) if nd.alt_min_ft is not None else z_new
+        if nd.alt_max_ft is not None and new_min > nd.alt_max_ft:
+            return None
+        nodes[t_idx] = dataclasses.replace(nd, alt_min_ft=new_min)
+        for m in range(1, t_idx):
+            if alts[m] < z_new:
+                if nodes[m].alt_max_ft is not None and z_new > float(nodes[m].alt_max_ft):
+                    return None
+                alts[m] = min(z_new, entry_alt)
+                prev_min = nodes[m].alt_min_ft
+                nodes[m] = dataclasses.replace(
+                    nodes[m],
+                    alt_min_ft=max(float(prev_min), alts[m]) if prev_min is not None else alts[m],
+                )
+    else:
+        new_max = min(float(nd.alt_max_ft), z_new) if nd.alt_max_ft is not None else z_new
+        if nd.alt_min_ft is not None and new_max < nd.alt_min_ft:
+            return None
+        nodes[t_idx] = dataclasses.replace(nd, alt_max_ft=new_max)
+        for m in range(t_idx + 1, len(nodes) - 1):
+            if alts[m] > z_new:
+                if nodes[m].alt_min_ft is not None and z_new < float(nodes[m].alt_min_ft):
+                    return None
+                alts[m] = max(z_new, faf_alt)
+                prev_max = nodes[m].alt_max_ft
+                nodes[m] = dataclasses.replace(
+                    nodes[m],
+                    alt_max_ft=min(float(prev_max), alts[m]) if prev_max is not None else alts[m],
+                )
+
+    z_after = float(np.interp(along_nm, new_node_s, alts))
+    achieved = z_after - z_curr
+    if abs(achieved) < 25.0:
+        return None
+    updated = dataclasses.replace(branch, nodes=tuple(nodes), alt_profile_ft=tuple(alts))
+    return updated, achieved
+
+
+def _branch_probe_metrics(
+    branch: ChartBranch,
+    env: TmaEnvironment,
+    sim: StrangetideSimulator,
+    *,
+    wind: WindSpec | None = None,
+    min_entry_alt_ft: float = 9_000.0,
+    max_entry_alt_ft: float = 15_000.0,
+) -> tuple[tuple[int, float, float], tuple[int, float, float]]:
+    """Simulate low- and high-altitude extremal entry probes across ``CHART_CAS_OPTIONS_KT``.
+
+    Returns ``((low_ok, low_span_s, low_fuel_kg), (high_ok, high_span_s, high_fuel_kg))``.
+    """
+    from mountaincarve.chart.sequencer import CHART_CAS_OPTIONS_KT
+    from mountaincarve.env import ArrivalFlight, WindSpec, check_faf_gate, check_keep_outs
+
+    if0 = branch.nodes[0]
+    rwy = env_runway_spec(env, getattr(branch, "runway", ""))
+    w_spec = wind or WindSpec(from_deg=200.0, speed_kt=12.0)
+    probes = (
+        ArrivalFlight(
+            flight_id=f"_probe_lo_{branch.branch_id}",
+            entry_fix=branch.entry_fix,
+            entry_time_s=0.0,
+            entry_x_nm=if0.x_nm,
+            entry_y_nm=if0.y_nm,
+            entry_alt_ft=float(min_entry_alt_ft),
+            entry_cas_kt=240.0 if min_entry_alt_ft <= 10_050.0 else 260.0,
+            wake="M",
+            runway=getattr(branch, "runway", ""),
+        ),
+        ArrivalFlight(
+            flight_id=f"_probe_hi_{branch.branch_id}",
+            entry_fix=branch.entry_fix,
+            entry_time_s=0.0,
+            entry_x_nm=if0.x_nm,
+            entry_y_nm=if0.y_nm,
+            entry_alt_ft=float(max_entry_alt_ft),
+            entry_cas_kt=270.0,
+            wake="M",
+            runway=getattr(branch, "runway", ""),
+        ),
+    )
+    specs = [(p, branch.nodes, float(cas), w_spec, 0, False) for p in probes for cas in CHART_CAS_OPTIONS_KT]
+    trajs = sim.simulate_nodes_batch(specs)
+    n_cas = len(CHART_CAS_OPTIONS_KT)
+    out: list[tuple[int, float, float]] = []
+    for p_idx in range(2):
+        ok_trajs = []
+        for tr in trajs[p_idx * n_cas : (p_idx + 1) * n_cas]:
+            if (
+                tr.strangetide_feasible
+                and tr.reached_gate
+                and not check_faf_gate(tr, rwy.faf_gate, runway=rwy)
+                and not check_keep_outs(tr, env.keep_outs)
+            ):
+                ok_trajs.append(tr)
+        n_ok = len(ok_trajs)
+        span = (
+            max(t.faf_time_s for t in ok_trajs) - min(t.faf_time_s for t in ok_trajs)
+            if n_ok >= 2
+            else 0.0
+        )
+        fuel = float(np.mean([t.fuel_kg for t in ok_trajs])) if n_ok > 0 else math.inf
+        out.append((n_ok, span, fuel))
+    return (out[0], out[1])
+
+
+def _branch_probe_ok(
+    old_metrics: tuple[tuple[int, float, float], tuple[int, float, float]],
+    new_metrics: tuple[tuple[int, float, float], tuple[int, float, float]],
+) -> bool:
+    """True if ``new_metrics`` preserves flyable CAS levers, timing span, and fuel envelope."""
+    for (old_ok, old_span, old_fuel), (new_ok, new_span, new_fuel) in zip(
+        old_metrics, new_metrics, strict=True
+    ):
+        if old_ok >= 3:
+            if new_ok < max(2, math.ceil(0.6 * old_ok)):
+                return False
+        elif old_ok >= 1 and new_ok < old_ok:
+            return False
+        if old_span >= 40.0 and new_span < 0.50 * old_span:
+            return False
+        if math.isfinite(old_fuel) and old_fuel > 0.0 and new_fuel > 1.25 * old_fuel:
+            return False
+    return True
+
+
+def deconflict_crossing_altitudes(
+    chart: ProcedureChart,
+    env: TmaEnvironment,
+    *,
+    margin_ft: float = 150.0,
+    max_iters: int | None = None,
+    max_cas_kt: float = 280.0,
+    min_leg_nm: float = PROTO_MIN_LEG_NM,
+    max_alt_min_ft: float | None = 8_500.0,
+    sim: StrangetideSimulator | None = None,
+    waves: Sequence[ArrivalWave] | None = None,
+    seq_config: ChartSequencerConfig | None = None,
+    max_degradation_frac: float = 0.15,
+) -> ProcedureChart:
+    """Resolve ``crossing_altitude`` violations by publishing waypoint altitude windows.
+
+    Iteratively finds lateral crossings with ``< env.vertical_sep_ft`` separation and tries
+    coordinated over/under altitude windows (preferring lower-support branches and branches
+    with more remaining distance to FAF on top). When ``sim`` is provided, every candidate
+    edit is gated by extremal low/high entry flyability probes (preserving CAS lever count,
+    timing authority, and fuel envelope). When ``waves`` is also provided, edits are
+    additionally replay-gated so no previously feasible training wave loses chart-only
+    completion and ops-cost degradation stays bounded. Re-validates the resulting chart.
+    """
+    from mountaincarve.chart.sequencer import ChartSequencerConfig, solve_wave_on_chart
+    from mountaincarve.chart.validate import (
+        _MERGE_TOL_NM,
+        _at,
+        _crossings,
+        _rf_ok,
+        _sample,
+        validate_branch,
+    )
+
+    branches = list(chart.branches)
+    n_iters = max_iters if max_iters is not None else max(40, 5 * len(branches))
+    target_sep = float(env.vertical_sep_ft) + float(margin_ft)
+    x_tags: Counter[str] = Counter()
+    # Skip individual unresolvable crossings (not entire branch pairs, since two branches can
+    # cross once near entry and again mid-approach).
+    skipped: set[tuple[int, int, int, int]] = set()
+
+    # Optional Strangetide probe cache & training-wave replay baseline
+    probe_cache: dict[tuple[str, tuple[WaypointNode, ...]], tuple[tuple[int, float, float], tuple[int, float, float]]] = {}
+    probe_wind = waves[0].wind if waves else None
+
+    def _get_probe(br: ChartBranch):
+        assert sim is not None
+        key = (br.branch_id, br.nodes)
+        m = probe_cache.get(key)
+        if m is None:
+            m = _branch_probe_metrics(br, env, sim, wind=probe_wind)
+            probe_cache[key] = m
+        return m
+
+    orig_probes: dict[int, tuple[tuple[int, float, float], tuple[int, float, float]]] = {}
+    if sim is not None:
+        for bi, br in enumerate(branches):
+            orig_probes[bi] = _get_probe(br)
+
+    replay_cfg = seq_config or ChartSequencerConfig(turn_in_mode="turn_in_node", beam_width=2, cps=2)
+    wave_list = list(waves) if (sim is not None and waves) else []
+    wave_streams: dict[str, set[str]] = {}
+    orig_wave_ok: dict[str, bool] = {}
+    orig_wave_cost: dict[str, float] = {}
+    orig_wave_branches: dict[str, set[str]] = {}
+    if wave_list and sim is not None:
+        for w in wave_list:
+            wave_streams[w.wave_id] = {env_stream_key(env, f.entry_fix, f.runway) for f in w.flights}
+            sol = solve_wave_on_chart(w, chart, env, sim, config=replay_cfg)
+            orig_wave_ok[w.wave_id] = sol.chart_only_feasible
+            orig_wave_cost[w.wave_id] = sol.j_ops
+            orig_wave_branches[w.wave_id] = set(sol.assigned_branches.values())
+
+    def _crossing_sep_after(
+        br_a: ChartBranch, along_a: float, br_b: ChartBranch, along_b: float
+    ) -> float:
+        if br_a.alt_profile_ft is None or br_b.alt_profile_ft is None:
+            return 0.0
+        _, sa = _sample(br_a, 0.25, densify=False)
+        _, sb = _sample(br_b, 0.25, densify=False)
+        za_new = float(np.interp(along_a, sa, np.asarray(br_a.alt_profile_ft, dtype=float)))
+        zb_new = float(np.interp(along_b, sb, np.asarray(br_b.alt_profile_ft, dtype=float)))
+        return abs(za_new - zb_new)
+
+    def _passes_gates(cand_map: dict[int, ChartBranch]) -> bool:
+        # 1. Branch geometry validation
+        for idx, cand_br in cand_map.items():
+            if len(validate_branch(cand_br, env, max_cas_kt=max_cas_kt, min_leg_nm=min_leg_nm)) > len(
+                validate_branch(branches[idx], env, max_cas_kt=max_cas_kt, min_leg_nm=min_leg_nm)
+            ):
+                return False
+        # 2. Fast extremal-altitude Strangetide lever/span/fuel probe
+        if sim is not None:
+            for idx, cand_br in cand_map.items():
+                if not _branch_probe_ok(orig_probes[idx], _get_probe(cand_br)):
+                    return False
+        # 3. Training-wave replay gate (no loss of chart-only completion, bounded ops cost)
+        if wave_list and sim is not None:
+            touched = {
+                env_stream_key(env, cand_br.entry_fix, cand_br.runway)
+                for cand_br in cand_map.values()
+            }
+            touched_ids = {cand_br.branch_id for cand_br in cand_map.values()}
+            affected = [
+                w for w in wave_list if orig_wave_ok.get(w.wave_id, False) and (wave_streams[w.wave_id] & touched)
+            ]
+            # Fail fast: check waves that actually used the edited branch(es) and burst waves first.
+            affected.sort(
+                key=lambda w: (
+                    0 if (orig_wave_branches.get(w.wave_id, set()) & touched_ids) else 1,
+                    0 if w.kind == "burst" else 1,
+                )
+            )
+            if affected:
+                cand_branches = list(branches)
+                for idx, cand_br in cand_map.items():
+                    cand_branches[idx] = cand_br
+                cand_chart = dataclasses.replace(chart, branches=tuple(cand_branches))
+                old_costs: list[float] = []
+                new_costs: list[float] = []
+                for w in affected:
+                    sol = solve_wave_on_chart(w, cand_chart, env, sim, config=replay_cfg)
+                    if not sol.chart_only_feasible:
+                        return False
+                    c0 = orig_wave_cost[w.wave_id]
+                    c1 = sol.j_ops
+                    if c0 > 1e-6 and (c1 - c0) / c0 > max_degradation_frac:
+                        return False
+                    old_costs.append(c0)
+                    new_costs.append(c1)
+                if old_costs and sum(old_costs) > 1e-6:
+                    if (sum(new_costs) - sum(old_costs)) / sum(old_costs) > min(0.10, max_degradation_frac):
+                        return False
+        return True
+
+    def _try_orientation(
+        hi_idx: int,
+        hi_along: float,
+        hi_z: float,
+        lo_idx: int,
+        lo_along: float,
+        lo_z: float,
+        x: float,
+        y: float,
+        sep_now: float,
+    ) -> tuple[dict[int, ChartBranch], float] | None:
+        """Try resolving crossing with ``hi_idx`` above ``lo_idx``; returns ``(edits, new_sep)``."""
+        need = target_sep - (hi_z - lo_z)
+        if need <= 25.0:
+            return None
+        # Candidate move sequences: single-branch first (lower support preferred), then coordinated split.
+        plans: list[list[tuple[int, float, float]]] = []
+        hi_sup = branches[hi_idx].support_count
+        lo_sup = branches[lo_idx].support_count
+        hi_would_exceed = max_alt_min_ft is not None and (hi_z + need) > float(max_alt_min_ft)
+        if hi_would_exceed or lo_sup <= hi_sup:
+            plans.append([(lo_idx, lo_along, -need)])
+            plans.append([(hi_idx, hi_along, +need)])
+        else:
+            plans.append([(hi_idx, hi_along, +need)])
+            plans.append([(lo_idx, lo_along, -need)])
+        # Coordinated split across both branches
+        plans.append([(lo_idx, lo_along, -0.5 * need), (hi_idx, hi_along, +0.5 * need)])
+        plans.append([(lo_idx, lo_along, -need), (hi_idx, hi_along, +need)])
+
+        best_partial: tuple[dict[int, ChartBranch], float] | None = None
+        seen_cands: set[tuple[tuple[int, tuple[WaypointNode, ...]], ...]] = set()
+        for plan in plans:
+            cand_map: dict[int, ChartBranch] = {}
+            rem_need = need
+            ok_plan = True
+            for idx, along, signed_req in plan:
+                if rem_need <= 25.0:
+                    break
+                req = math.copysign(min(abs(signed_req), rem_need), signed_req)
+                res = _nudge_branch_altitude(
+                    branches[idx],
+                    along,
+                    x,
+                    y,
+                    req,
+                    env,
+                    min_leg_nm=min_leg_nm,
+                    max_alt_min_ft=max_alt_min_ft,
+                    x_tag=x_tags[branches[idx].branch_id],
+                )
+                if res is None:
+                    if len(plan) == 1:
+                        ok_plan = False
+                        break
+                    continue
+                cand_br, achieved = res
+                cand_map[idx] = cand_br
+                rem_need = max(0.0, rem_need - abs(achieved))
+            if not ok_plan or not cand_map:
+                continue
+            sig = tuple(sorted((idx, br.nodes) for idx, br in cand_map.items()))
+            if sig in seen_cands:
+                continue
+            seen_cands.add(sig)
+            br_hi = cand_map.get(hi_idx, branches[hi_idx])
+            br_lo = cand_map.get(lo_idx, branches[lo_idx])
+            sep_after = _crossing_sep_after(br_hi, hi_along, br_lo, lo_along)
+            if sep_after <= sep_now + 100.0:
+                continue
+            if not _passes_gates(cand_map):
+                continue
+            if sep_after >= float(env.vertical_sep_ft) - 1e-6:
+                return cand_map, sep_after
+            if best_partial is None or sep_after > best_partial[1]:
+                best_partial = (cand_map, sep_after)
+        return best_partial
+
+    for _ in range(n_iters):
+        sampled = []
+        for br in branches:
+            if len(br.nodes) < 2 or br.alt_profile_ft is None:
+                sampled.append(None)
+                continue
+            pts, node_s = _sample(br, 0.25, densify=False)
+            cum = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+            sampled.append((pts, cum, node_s, np.asarray(br.alt_profile_ft, dtype=float)))
+
+        worst: tuple[float, int, int, float, float, float, float, float, float, float, float] | None = None
+        for i in range(len(branches)):
+            for j in range(i + 1, len(branches)):
+                if sampled[i] is None or sampled[j] is None:
+                    continue
+                pa, ca, sa, alt_a = sampled[i]
+                pb, cb, sb, alt_b = sampled[j]
+                fixes_a = np.array([(nd.x_nm, nd.y_nm) for nd in branches[i].nodes], dtype=float)
+                fixes_b = np.array([(nd.x_nm, nd.y_nm) for nd in branches[j].nodes], dtype=float)
+                same_rwy = env_same_runway(env, branches[i].runway, branches[j].runway)
+                rwy_spec = env_runway_spec(env, branches[i].runway) if same_rwy else None
+                for x, y, ia, ib in _crossings(pa, pb):
+                    ckey = (i, j, int(round(x)), int(round(y)))
+                    if ckey in skipped:
+                        continue
+                    if same_rwy and rwy_spec is not None:
+                        lx, ly = rwy_spec.to_local(x, y)
+                        if lx >= -(float(rwy_spec.faf_gate.min_stabilized_nm) + 0.5) and abs(ly) <= 1.0:
+                            continue
+                    along_a, along_b = _at(pa, ca, ia), _at(pb, cb, ib)
+                    leg_a = branches[i].nodes[np.searchsorted(sa, along_a)]
+                    leg_b = branches[j].nodes[np.searchsorted(sb, along_b)]
+                    if (
+                        _rf_ok(leg_a)
+                        and _rf_ok(leg_b)
+                        and leg_a.turn_left == leg_b.turn_left
+                        and abs(leg_a.center_x_nm - leg_b.center_x_nm) < 1e-9
+                        and abs(leg_a.center_y_nm - leg_b.center_y_nm) < 1e-9
+                        and abs(leg_a.radius_nm - leg_b.radius_nm) < 1e-9
+                    ):
+                        continue
+                    xy = np.array([x, y])
+                    if (
+                        np.min(np.hypot(*(fixes_a - xy).T)) < _MERGE_TOL_NM
+                        and np.min(np.hypot(*(fixes_b - xy).T)) < _MERGE_TOL_NM
+                    ):
+                        continue
+                    za = float(np.interp(along_a, sa, alt_a))
+                    zb = float(np.interp(along_b, sb, alt_b))
+                    sep = abs(za - zb)
+                    if sep < env.vertical_sep_ft:
+                        if worst is None or sep < worst[0]:
+                            rem_a = float(sa[-1]) - along_a
+                            rem_b = float(sb[-1]) - along_b
+                            worst = (sep, i, j, x, y, along_a, along_b, za, zb, rem_a, rem_b)
+
+        if worst is None:
+            break
+
+        sep, i, j, x, y, along_a, along_b, za, zb, rem_a, rem_b = worst
+        # Choose preferred over/under orientation: natural order when already separated > 250 ft,
+        # otherwise put the branch with more remaining distance to FAF on top (more descent room).
+        if sep > 250.0:
+            i_over_j_first = za >= zb
+        else:
+            i_over_j_first = rem_a >= rem_b
+
+        orientations = (
+            [(i, along_a, za, j, along_b, zb), (j, along_b, zb, i, along_a, za)]
+            if i_over_j_first
+            else [(j, along_b, zb, i, along_a, za), (i, along_a, za, j, along_b, zb)]
+        )
+
+        chosen: tuple[dict[int, ChartBranch], float] | None = None
+        for hi_idx, hi_along, hi_z, lo_idx, lo_along, lo_z in orientations:
+            cand = _try_orientation(hi_idx, hi_along, hi_z, lo_idx, lo_along, lo_z, x, y, sep)
+            if cand is None:
+                continue
+            if cand[1] >= float(env.vertical_sep_ft) - 1e-6:
+                chosen = cand
+                break
+            if chosen is None or cand[1] > chosen[1]:
+                chosen = cand
+
+        if chosen is not None:
+            cand_map, _ = chosen
+            for idx, cand_br in cand_map.items():
+                if len(cand_br.nodes) > len(branches[idx].nodes):
+                    x_tags[branches[idx].branch_id] += 1
+                branches[idx] = cand_br
+        else:
+            skipped.add((i, j, int(round(x)), int(round(y))))
+
+    updated = dataclasses.replace(chart, branches=tuple(branches))
+    return _with_geometry_violations(updated, env, max_cas_kt)
 
 
 def extract_chart(
@@ -1400,10 +2020,11 @@ def extract_chart(
     min_transition_support: float = 0.6,
     min_turn_support: float = 0.5,
     prune_config: ChartSequencerConfig | None = None,
+    deconflict_crossings: bool = True,
 ) -> ProcedureChart:
     """Extract a transition-preserving discrete chart from converged Phase 1 solutions."""
     tg = TransitionGraph()
-    by_stream: dict[str, list[StreamItem]] = defaultdict(list)
+    by_stream: dict[tuple[str, str], list[StreamItem]] = defaultdict(list)
     waves_by_id = {w.wave_id: w for w in phase1.waves}
 
     for wid in phase1.feasible_wave_ids:
@@ -1414,7 +2035,8 @@ def extract_chart(
             tr = sol.trajectories[f.flight_id]
             tg.add_trajectory(tr.xyz, env.grid)
             delay = max(0.0, tr.faf_time_s - noms[f.flight_id].t_nom_s)
-            by_stream[f.entry_fix].append((wid, tr, delay))
+            rwy_id = f.runway if env_is_multi_runway(env) else ""
+            by_stream[(f.entry_fix, rwy_id)].append((wid, tr, delay))
 
     from mountaincarve.chart.sequencer import ChartSequencerConfig, solve_wave_on_chart
 
@@ -1428,33 +2050,38 @@ def extract_chart(
     min_final = max(PROTO_MIN_FINAL_NM, env.faf_gate.min_stabilized_nm)
     capture_nm = getattr(cfg, "entry_capture_nm", None)
 
-    kept_by_stream: dict[str, list[list[StreamItem]]] = {}
-    overflow_by_stream: dict[str, list[list[StreamItem]]] = {}
+    kept_by_stream: dict[tuple[str, str], list[list[StreamItem]]] = {}
+    overflow_by_stream: dict[tuple[str, str], list[list[StreamItem]]] = {}
     branches: list[ChartBranch] = []
     fit_notes: dict[str, str] = {}
     branch_clusters: dict[str, list[StreamItem]] = {}
+    branch_stream_meta: dict[str, tuple[str, str]] = {}
     unassigned: list[UnassignedFlight] = []
     unassigned_notes: list[str] = []
 
-    for entry_fix in sorted(by_stream):
+    for entry_fix, rwy_id in sorted(by_stream):
+        stream_id = env_stream_key(env, entry_fix, rwy_id)
+        rwy_spec = env_runway_spec(env, rwy_id)
         kept, overflow = _cluster_stream_with_overflow(
-            by_stream[entry_fix], cluster_tol_nm, max_branches_per_stream, w
+            by_stream[(entry_fix, rwy_id)], cluster_tol_nm, max_branches_per_stream, w
         )
-        kept_by_stream[entry_fix] = kept
-        overflow_by_stream[entry_fix] = overflow
+        kept_by_stream[(entry_fix, rwy_id)] = kept
+        overflow_by_stream[(entry_fix, rwy_id)] = overflow
         for cl in overflow:
-            unassigned.extend(UnassignedFlight(wid, tr.flight_id, entry_fix) for wid, tr, _ in cl)
+            unassigned.extend(
+                UnassignedFlight(wid, tr.flight_id, entry_fix, runway=rwy_id) for wid, tr, _ in cl
+            )
         if overflow:
             n_fl = sum(len(c) for c in overflow)
             unassigned_notes.append(
-                f"{entry_fix}: {len(overflow)} cluster(s) / {n_fl} flight(s) unassigned "
+                f"{stream_id}: {len(overflow)} cluster(s) / {n_fl} flight(s) unassigned "
                 f"(more than {max_branches_per_stream} clusters)"
             )
         selected = _select_cluster_representatives(
-            kept, by_stream[entry_fix], env.grid, phase1.rho, w, capture_nm
+            kept, by_stream[(entry_fix, rwy_id)], env.grid, phase1.rho, w, capture_nm, runway=rwy_spec
         )
         for bi, cl in enumerate(kept):
-            bid = f"{entry_fix}_B{bi}"
+            bid = f"{stream_id}_B{bi}"
             br, note = _fit_cluster_branch(
                 entry_fix,
                 bid,
@@ -1470,10 +2097,12 @@ def extract_chart(
                 max_dev_nm=max_dev_nm,
                 min_transition_support=min_transition_support,
                 min_turn_support=min_turn_support,
+                runway=rwy_id,
             )
             if note is not None:
                 fit_notes[bid] = note
             branch_clusters[bid] = cl
+            branch_stream_meta[bid] = (entry_fix, rwy_id)
             branches.append(br)
 
     if capture_nm is not None and branches:
@@ -1500,7 +2129,12 @@ def extract_chart(
     )
 
     if not replay_prune or not branches:
-        return _with_geometry_violations(chart, env, max_cas_kt)
+        out = _with_geometry_violations(chart, env, max_cas_kt)
+        return (
+            deconflict_crossing_altitudes(out, env, max_cas_kt=max_cas_kt)
+            if deconflict_crossings
+            else out
+        )
 
     universe_wave_ids = [wid for wid in phase1.feasible_wave_ids if wid in waves_by_id]
     promoted_overflow = False
@@ -1514,16 +2148,24 @@ def extract_chart(
             extra_branches: list[ChartBranch] = []
             extra_notes: dict[str, str] = {}
             extra_clusters: dict[str, list[StreamItem]] = {}
-            for entry_fix in sorted(overflow_by_stream):
-                overflow = overflow_by_stream[entry_fix]
+            for entry_fix, rwy_id in sorted(overflow_by_stream):
+                overflow = overflow_by_stream[(entry_fix, rwy_id)]
                 if not overflow:
                     continue
-                offset = len(kept_by_stream[entry_fix])
+                stream_id = env_stream_key(env, entry_fix, rwy_id)
+                rwy_spec = env_runway_spec(env, rwy_id)
+                offset = len(kept_by_stream[(entry_fix, rwy_id)])
                 selected = _select_cluster_representatives(
-                    overflow, by_stream[entry_fix], env.grid, phase1.rho, w, capture_nm
+                    overflow,
+                    by_stream[(entry_fix, rwy_id)],
+                    env.grid,
+                    phase1.rho,
+                    w,
+                    capture_nm,
+                    runway=rwy_spec,
                 )
                 for oi, cl in enumerate(overflow):
-                    bid = f"{entry_fix}_B{offset + oi}"
+                    bid = f"{stream_id}_B{offset + oi}"
                     br, note = _fit_cluster_branch(
                         entry_fix,
                         bid,
@@ -1539,10 +2181,12 @@ def extract_chart(
                         max_dev_nm=max_dev_nm,
                         min_transition_support=min_transition_support,
                         min_turn_support=min_turn_support,
+                        runway=rwy_id,
                     )
                     if note is not None:
                         extra_notes[bid] = note
                     extra_clusters[bid] = cl
+                    branch_stream_meta[bid] = (entry_fix, rwy_id)
                     extra_branches.append(br)
             expanded = ProcedureChart(
                 name=name,
@@ -1564,7 +2208,7 @@ def extract_chart(
         chart,
         waves_by_id=waves_by_id,
         universe_wave_ids=universe_wave_ids,
-        stream_totals={fix: len(items) for fix, items in by_stream.items()},
+        stream_totals={k: len(items) for k, items in by_stream.items()},
         env=env,
         sim=sim,
         config=cfg,
@@ -1574,7 +2218,10 @@ def extract_chart(
     )
 
     broken_ids: set[str] = set()
-    if any(len(chart.branches_for(fix)) > max_branches_per_stream for fix in by_stream):
+    if any(
+        len(chart.branches_for(fix, rwy_id or None)) > max_branches_per_stream
+        for fix, rwy_id in by_stream
+    ):
         chart, budget_log, broken_ids = _enforce_branch_budget(
             chart,
             max_branches_per_stream=max_branches_per_stream,
@@ -1591,15 +2238,15 @@ def extract_chart(
     if not promoted_overflow:
         final_unassigned.extend(unassigned)
     for bid in sorted(broken_ids):
+        fix, rwy_id = branch_stream_meta.get(bid, (bid.rsplit("_B", 1)[0], ""))
         for wid, tr, _ in branch_clusters.get(bid, ()):
-            fix = bid.rsplit("_B", 1)[0]
-            final_unassigned.append(UnassignedFlight(wid, tr.flight_id, fix))
+            final_unassigned.append(UnassignedFlight(wid, tr.flight_id, fix, runway=rwy_id))
 
     final_notes: list[str] = []
     if final_unassigned:
         by_fix_un: dict[str, list[UnassignedFlight]] = defaultdict(list)
         for u in final_unassigned:
-            by_fix_un[u.entry_fix].append(u)
+            by_fix_un[env_stream_key(env, u.entry_fix, u.runway)].append(u)
         for fix in sorted(by_fix_un):
             final_notes.append(
                 f"{fix}: {len(by_fix_un[fix])} flight(s) unassigned "
@@ -1644,4 +2291,16 @@ def extract_chart(
         unassigned=tuple(final_unassigned),
         validation=tuple(final_notes),
     )
-    return _with_geometry_violations(pruned, env, max_cas_kt)
+    out = _with_geometry_violations(pruned, env, max_cas_kt)
+    if not deconflict_crossings:
+        return out
+    real_sim = sim if hasattr(sim, "simulate_nodes_batch") else None
+    deconflict_waves = [waves_by_id[wid] for wid in phase1.feasible_wave_ids] if real_sim is not None else None
+    return deconflict_crossing_altitudes(
+        out,
+        env,
+        max_cas_kt=max_cas_kt,
+        sim=real_sim,
+        waves=deconflict_waves,
+        seq_config=cfg,
+    )

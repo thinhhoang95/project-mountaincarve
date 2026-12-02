@@ -9,7 +9,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from mountaincarve.env import ArrivalFlight, TmaEnvironment
+from mountaincarve.env import ArrivalFlight, TmaEnvironment, env_runway_spec
 from mountaincarve.grid import Grid3D
 from mountaincarve.inner.grammar import MAX_OFFSET_NM, Dogleg, EditChain
 from mountaincarve.inner.prescreen import nominal_profile
@@ -57,14 +57,15 @@ def _bends(path, axis):
 def price_paths(flight: ArrivalFlight, info: NominalFlightInfo, env: TmaEnvironment,
                 weights: np.ndarray) -> dict[int, tuple[EditChain, ...]]:
     """Use altitude-conditioned tolls and keep-outs on paths to the base tangent point."""
-    axis = approach_axis(flight, env.faf_gate.min_stabilized_nm)
+    rwy = env_runway_spec(env, flight.runway)
+    axis = approach_axis(flight, rwy.faf_gate.min_stabilized_nm, runway=rwy)
     if axis.length < env.grid.cell_nm:
         return {}
     grid = env.grid
     row, col, length, x, y = _edges(grid)
     tx = axis.x + axis.length * math.cos(axis.heading)
     ty = axis.y + axis.length * math.sin(axis.heading)
-    geom = build_edit_geometry(flight, EditChain(), env.faf_gate)
+    geom = build_edit_geometry(flight, EditChain(), rwy.faf_gate, runway=rwy)
     to_go = np.hypot(x-tx, y-ty) + geom.total_length_nm - axis.length
     profile = nominal_profile(info)
     if profile is None:

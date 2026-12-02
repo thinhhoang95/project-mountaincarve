@@ -12,7 +12,7 @@ import numpy as np
 from mountaincarve.chart.extract import ChartBranch, ProcedureChart
 from mountaincarve.chart.sequencer import ChartSequencerConfig, TurnInMode, solve_wave_on_chart
 from mountaincarve.chart.validate import validate_branch
-from mountaincarve.env import ArrivalWave, TmaEnvironment
+from mountaincarve.env import ArrivalWave, TmaEnvironment, env_same_runway
 from mountaincarve.inner.simulator import StrangetideSimulator
 
 COST_TOL = 1e-3
@@ -144,9 +144,15 @@ def polish_chart(
                 if any(new_v[k] > old_v[k] for k in new_v):
                     n_rejected += 1
                     continue
-                # Only waves with a flight entering at the edited fix can change.
+                # Only waves with a flight on the edited entry fix (and runway) can change.
                 affected = [
-                    w for w in waves if any(f.entry_fix == new_br.entry_fix for f in w.flights)
+                    w
+                    for w in waves
+                    if any(
+                        f.entry_fix == new_br.entry_fix
+                        and (not new_br.runway or env_same_runway(env, f.runway, new_br.runway))
+                        for f in w.flights
+                    )
                 ]
                 cand_costs = dict(best)
                 cand_costs.update(_solve_waves(cand, affected, env, sim, cfg))

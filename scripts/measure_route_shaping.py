@@ -55,7 +55,11 @@ class Audit:
         self.chart = json.loads((run/"snapshots"/"chart_extracted.json").read_text())["chart"]
         self.waves = {w["wave_id"]: ArrivalWave(w["wave_id"], tuple(ArrivalFlight(**f) for f in w["flights"]),
                        WindSpec(**w["wind"]), w["kind"], w["source_meta"]) for w in self.manifest["waves"]}
-        self.env = make_kdfw_18r_env(cell_nm=self.manifest["env"]["grid"]["cell_nm"])
+        grid_meta = self.manifest["env"]["grid"]
+        self.env = make_kdfw_18r_env(
+            cell_nm=grid_meta["cell_nm"],
+            z_edges=tuple(grid_meta["z_edges"]),
+        )
         self.sim = StrangetideSimulator(self.env)
         self.cohort = set(self.manifest["phase1_result"]["feasible_wave_ids"])
 

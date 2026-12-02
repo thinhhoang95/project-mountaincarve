@@ -8,7 +8,7 @@ from typing import Protocol
 
 import numpy as np
 
-from mountaincarve.env import ArrivalFlight
+from mountaincarve.env import ArrivalFlight, RunwaySpec
 from mountaincarve.inner.grammar import (
     MAX_OFFSET_NM,
     Arc,
@@ -30,6 +30,7 @@ class DonorRoute:
     fixes: tuple[Fix, ...]  # ordered upstream waypoints (early -> late, before final RF)
     s_join_nm: float
     support: int = 1
+    runway: str = ""
 
 
 def intercept_reuse_candidates(
@@ -38,6 +39,8 @@ def intercept_reuse_candidates(
     dt_req_s: float,
     rng: np.random.Generator,
     max_count: int,
+    *,
+    runway: RunwaySpec | None = None,
 ) -> list[EditChain]:
     """Build intercept-and-reuse candidates: fly ENTRY -> donor fix k -> remaining donor suffix.
 
@@ -46,10 +49,16 @@ def intercept_reuse_candidates(
     """
     if max_count <= 0 or not donors:
         return []
-    same = [d for d in donors if d.entry_fix == flight.entry_fix and d.fixes]
+    same = [
+        d
+        for d in donors
+        if d.entry_fix == flight.entry_fix
+        and d.fixes
+        and (not d.runway or not flight.runway or d.runway == flight.runway)
+    ]
     if not same:
         return []
-    axis = approach_axis(flight)
+    axis = approach_axis(flight, runway=runway)
     # Half from top-supported donors, half sampled uniformly across all distinct donors (incl. singletons)
     by_pop = sorted(same, key=lambda d: (-d.support, d.s_join_nm, d.fixes))
     n_pop = max(1, min(len(by_pop), (max_count + 1) // 2))
@@ -114,6 +123,8 @@ def generate_candidates(
     incumbent: EditChain | None = None,
     trust_nm: float = MAX_OFFSET_NM,
     donors: tuple[DonorRoute, ...] = (),
+    runway: RunwaySpec | None = None,
+    motif_key: str | None = None,
 ) -> list[EditChain]:
     """Stratified sampling of structural offsets, speeds and timed lateral edits."""
     if n_candidates < 1:
@@ -122,12 +133,12 @@ def generate_candidates(
     out = {}
     motif_quota = n_candidates // 4
     if motif_archive is not None and motif_quota:
-        for ch in motif_archive.query(flight.entry_fix, dt_req_s, limit=motif_quota):
+        for ch in motif_archive.query(motif_key or flight.entry_fix, dt_req_s, limit=motif_quota):
             out[ch] = None
             if len(out) == motif_quota:
                 break
     out[EditChain()] = None
-    axis = approach_axis(flight)
+    axis = approach_axis(flight, runway=runway)
     gs = flight.entry_cas_kt * 1.12 / 3600
     extra = max(0.0, dt_req_s) * gs
     radius = min_turn_radius_nm(flight.entry_cas_kt, flight.entry_alt_ft)
@@ -153,7 +164,9 @@ def generate_candidates(
             out[ch] = None
     if donors and len(out) < n_candidates:
         reuse_quota = min(n_candidates - len(out), max(4, fresh // 4))
-        for ch in intercept_reuse_candidates(flight, donors, dt_req_s, rng, reuse_quota):
+        for ch in intercept_reuse_candidates(
+            flight, donors, dt_req_s, rng, reuse_quota, runway=runway
+        ):
             if len(out) < n_candidates:
                 out[ch] = None
     if trust_nm < MAX_OFFSET_NM and len(out) < n_candidates:

@@ -11,7 +11,7 @@ CLI: `uv run mountaincarve-adsb download|demand|status` (also `python -m mountai
 | `states.py` | **done** | `StatesRequest` (box around airport, `sample_s`, `ceiling_ft`, `max_pos_age_s`), `build_states_query` (one `state_vectors_data4` hour partition, plain filters only), `download_states` (skip hours already on disk with identical request; stop on auth failure) |
 | `store.py` | **done** | `AdsbStore` paths, atomic parquet writes with JSON provenance in schema metadata, `read_meta` |
 | `demand.py` | **done** | `DemandParams`, `extract_arrivals` (final-approach detection, go-arounds, landing time, entry crossing), `compute_demand_day`, `load_demand` |
-| `waves.py` | **done** | `load_all_demand`, `make_kdfw_18r_env`, `build_waves_from_adsb`, `select_benchmark_waves` (maps stored ADS-B demand into FAF-frame `ArrivalWave`s) |
+| `waves.py` | **done** | `load_all_demand`, `make_kdfw_18r_env`, `make_kdfw_env` (symmetric 4-entry `[-56, +56]` NM grid, multi-runway `RunwaySpec`s for South or North flow, directional departure keep-out, opt-in KDFW `independent_parallel_sep_nm = 0.71` NM rule), `build_waves_from_adsb`, `build_multi_runway_waves_from_adsb`, `select_benchmark_waves` |
 | `cli.py` | **done** | `download` (states, then demand), `demand` (recompute offline), `status`, `--dry-run` |
 
 ## Pipeline

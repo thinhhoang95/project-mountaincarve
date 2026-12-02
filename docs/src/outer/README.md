@@ -3,7 +3,7 @@
 Phase 1 airspace-field evolution (plan §4.1, §5). Entry point: `phase1.run_phase1`.
 
 ## `schedule.py` (§4.1, §5)
-- `Phase1Config`, `AnnealStep`, `build_explore_schedule`: Stage A (`lam = 0`, first `stage_a_frac` of exploration iterations) then Stage B continuation on `lam`, `alpha`, `eps`, `sigma` with growing batch size.
+- `Phase1Config`, `AnnealStep`, `build_explore_schedule`: Stage A (`lam = 0`, first `stage_a_frac` of exploration iterations; default `explore_iters=14`, `mm_iters=8`, `min_batch_size=6`) then Stage B continuation on `lam`, `alpha`, `eps`, `sigma` with growing batch size.
 - Config also holds the MM stage settings (`mm_iters`, `lam_final`, ...), motif settings (including `motif_structural_only=True` to keep tactical `Vector`/`Arc` tokens out of `MotifArchive`), per-wave feasible archive cap (`wave_archive_size`), and the pre-MM retry factors (`retry_beam_factor`, `retry_cand_factor`, `retry_topk_factor`).
 
 ## `phase1.py` (§4.1)

@@ -191,6 +191,76 @@ class WindSpec:
     upper_alt_ft: float = 18_000.0
 
 
+# FAA simultaneous independent parallel approach minimum centerline spacing:
+# 4,300 ft ≈ 0.708 NM (FAA JO 7110.65 §5-9-7). Used as an opt-in airport-specific
+# parameter on TmaEnvironment (e.g., KDFW 18R/17C at 1.45 NM and 17C/17L at 0.82 NM).
+FAA_INDEPENDENT_PARALLEL_SEP_NM = 0.71
+PARALLEL_COURSE_TOL_DEG = 1.0
+
+
+@dataclass(frozen=True)
+class RunwaySpec:
+    """One active arrival runway represented in the shared TMA Cartesian frame.
+
+    Local runway coordinates ``(lx, ly)`` have origin at ``(faf_x_nm, faf_y_nm)``,
+    ``+lx`` along ``course_rad`` (inbound toward threshold), and ``+ly`` 90 deg left.
+    The default ``RunwaySpec(ident="")`` is the identity transform matching the
+    single-runway FAF frame.
+    """
+
+    ident: str
+    faf_x_nm: float = 0.0
+    faf_y_nm: float = 0.0
+    course_rad: float = 0.0  # math angle in shared TMA frame (0.0 == +x)
+    faf_gate: FafGate = field(default_factory=FafGate)
+
+    @property
+    def is_identity(self) -> bool:
+        return (
+            abs(self.faf_x_nm) < 1e-12
+            and abs(self.faf_y_nm) < 1e-12
+            and abs(self.course_rad) < 1e-12
+        )
+
+    def to_local(self, x_nm: float, y_nm: float) -> tuple[float, float]:
+        if self.is_identity:
+            return float(x_nm), float(y_nm)
+        dx = x_nm - self.faf_x_nm
+        dy = y_nm - self.faf_y_nm
+        c, s = math.cos(self.course_rad), math.sin(self.course_rad)
+        return float(dx * c + dy * s), float(-dx * s + dy * c)
+
+    def to_global(self, lx_nm: float, ly_nm: float) -> tuple[float, float]:
+        if self.is_identity:
+            return float(lx_nm), float(ly_nm)
+        c, s = math.cos(self.course_rad), math.sin(self.course_rad)
+        return (
+            float(self.faf_x_nm + lx_nm * c - ly_nm * s),
+            float(self.faf_y_nm + lx_nm * s + ly_nm * c),
+        )
+
+    def to_local_xy(self, xy: NDArray[np.float64]) -> NDArray[np.float64]:
+        arr = np.asarray(xy, dtype=float)
+        if self.is_identity or len(arr) == 0:
+            return arr
+        dx = arr[:, 0] - self.faf_x_nm
+        dy = arr[:, 1] - self.faf_y_nm
+        c, s = math.cos(self.course_rad), math.sin(self.course_rad)
+        return np.column_stack([dx * c + dy * s, -dx * s + dy * c])
+
+    def to_global_xy(self, lxy: NDArray[np.float64]) -> NDArray[np.float64]:
+        arr = np.asarray(lxy, dtype=float)
+        if self.is_identity or len(arr) == 0:
+            return arr
+        c, s = math.cos(self.course_rad), math.sin(self.course_rad)
+        return np.column_stack(
+            [
+                self.faf_x_nm + arr[:, 0] * c - arr[:, 1] * s,
+                self.faf_y_nm + arr[:, 0] * s + arr[:, 1] * c,
+            ]
+        )
+
+
 @dataclass(frozen=True)
 class ArrivalFlight:
     """Single arrival aircraft in a wave."""
@@ -205,6 +275,7 @@ class ArrivalFlight:
     wake: WakeClass = "M"
     aircraft_type: str = "synthetic"  # strangetide aircraft identifier
     entry_heading_deg: float | None = None  # true heading; None = pointed toward FAF
+    runway: str = ""  # target runway ident (empty = env's default/single runway)
 
 
 @dataclass(frozen=True)
@@ -242,6 +313,7 @@ class Trajectory4D:
     off_chart: bool = False  # True if an off-chart tactical fallback was used
 
     n_structural: int = 0  # included in n_tokens
+    runway: str = ""  # target runway ident (empty = env's default/single runway)
 
     @property
     def n_samples(self) -> int:
@@ -250,7 +322,23 @@ class Trajectory4D:
 
 @dataclass(frozen=True)
 class TmaEnvironment:
-    """Shared TMA geometry, grid, keep-outs, gate, and separation rules."""
+    """Shared TMA geometry, grid, keep-outs, gate, and separation rules.
+
+    Multi-runway environments populate ``runways`` with one :class:`RunwaySpec`
+    per active landing runway in the shared TMA Cartesian frame.
+
+    Airport-specific parallel-approach rule
+    ---------------------------------------
+    ``independent_parallel_sep_nm`` defaults to ``None`` (disabled: strict 3 NM
+    horizontal / 1,000 ft vertical separation applies everywhere). Setting it to
+    e.g. ``FAA_INDEPENDENT_PARALLEL_SEP_NM`` (0.71 NM ≈ 4,300 ft, KDFW-specific
+    FAA JO 7110.65 §5-9-7 simultaneous independent parallel approach rule)
+    waives the 3 NM horizontal separation between two aircraft *only* once both
+    are established on distinct parallel final approach courses separated by at
+    least ``independent_parallel_sep_nm``. Standard 3 NM / 1,000 ft separation
+    remains strictly enforced everywhere else, including during turn-on to
+    final, and FAF wake time spacing is always enforced per runway.
+    """
 
     name: str
     frame: FafFrame
@@ -265,12 +353,116 @@ class TmaEnvironment:
     wake_horiz_sep_nm: Mapping[tuple[WakeClass, WakeClass], float] = field(
         default_factory=lambda: dict(DEFAULT_WAKE_HORIZ_SEP_NM)
     )
+    runways: tuple[RunwaySpec, ...] = ()
+    # Opt-in airport-specific rule (e.g., 0.71 NM = 4,300 ft for KDFW independent
+    # parallel runways 18R/17C [1.45 NM] and 17C/17L [0.82 NM]). None = disabled.
+    independent_parallel_sep_nm: float | None = None
 
     def time_sep(self, leader: WakeClass, follower: WakeClass) -> float:
         return float(self.wake_time_sep_s[(leader, follower)])
 
     def horiz_sep(self, leader: WakeClass, follower: WakeClass) -> float:
         return float(self.wake_horiz_sep_nm[(leader, follower)])
+
+    @property
+    def is_multi_runway(self) -> bool:
+        return len(self.runways) > 1
+
+    def default_runway(self) -> RunwaySpec:
+        if self.runways:
+            return self.runways[0]
+        return RunwaySpec(ident="", faf_x_nm=0.0, faf_y_nm=0.0, course_rad=0.0, faf_gate=self.faf_gate)
+
+    def runway_spec(self, runway: str | None = None) -> RunwaySpec:
+        """Resolve ``runway`` ident to its :class:`RunwaySpec` (falls back to default)."""
+        if not runway:
+            return self.default_runway()
+        for rwy in self.runways:
+            if rwy.ident == runway:
+                return rwy
+        if not self.runways:
+            return RunwaySpec(
+                ident=runway, faf_x_nm=0.0, faf_y_nm=0.0, course_rad=0.0, faf_gate=self.faf_gate
+            )
+        raise KeyError(f"Unknown runway {runway!r} in environment {self.name!r}")
+
+    def runway_ident(self, runway: str | None = None) -> str:
+        """Canonical runway identifier for grouping / same-runway checks."""
+        return self.runway_spec(runway).ident
+
+    def same_runway(self, rwy_a: str | None, rwy_b: str | None) -> bool:
+        if not self.is_multi_runway:
+            return True
+        return self.runway_ident(rwy_a) == self.runway_ident(rwy_b)
+
+    def stream_key(self, entry_fix: str, runway: str | None = None) -> str:
+        """Canonical flow key: ``entry_fix`` on single-runway, ``entry_fix_runway`` on multi-runway."""
+        if not self.is_multi_runway:
+            return entry_fix
+        ident = self.runway_ident(runway)
+        return f"{entry_fix}_{ident}" if ident else entry_fix
+
+    def are_independent_parallels(self, rwy_a: str | None, rwy_b: str | None) -> bool:
+        """True iff ``rwy_a`` and ``rwy_b`` qualify for simultaneous independent parallel finals.
+
+        Requires ``self.independent_parallel_sep_nm`` to be set (airport-specific
+        opt-in, e.g. KDFW >= 0.71 NM / 4,300 ft), distinct runways, parallel courses
+        within ``PARALLEL_COURSE_TOL_DEG``, and perpendicular centerline spacing
+        >= ``self.independent_parallel_sep_nm``.
+        """
+        if self.independent_parallel_sep_nm is None or not self.is_multi_runway:
+            return False
+        ra = self.runway_spec(rwy_a)
+        rb = self.runway_spec(rwy_b)
+        if ra.ident == rb.ident:
+            return False
+        dcourse = abs(math.degrees(math.remainder(ra.course_rad - rb.course_rad, math.tau)))
+        if dcourse > PARALLEL_COURSE_TOL_DEG:
+            return False
+        _, lat_sep_nm = ra.to_local(rb.faf_x_nm, rb.faf_y_nm)
+        return abs(lat_sep_nm) >= self.independent_parallel_sep_nm
+
+
+def env_is_multi_runway(env: object) -> bool:
+    """Duck-typed check supporting both ``TmaEnvironment`` and ``SimpleNamespace`` test mocks."""
+    return bool(getattr(env, "is_multi_runway", False))
+
+
+def env_runway_spec(env: object, runway: str | None = None) -> RunwaySpec:
+    """Resolve ``runway`` on ``env`` (falls back to identity ``RunwaySpec`` for test mocks)."""
+    fn = getattr(env, "runway_spec", None)
+    if callable(fn):
+        return fn(runway)
+    gate = getattr(env, "faf_gate", None) or FafGate()
+    return RunwaySpec(ident=runway or "", faf_x_nm=0.0, faf_y_nm=0.0, course_rad=0.0, faf_gate=gate)
+
+
+def env_runway_ident(env: object, runway: str | None = None) -> str:
+    fn = getattr(env, "runway_ident", None)
+    if callable(fn):
+        return str(fn(runway))
+    return runway or ""
+
+
+def env_same_runway(env: object, rwy_a: str | None, rwy_b: str | None) -> bool:
+    fn = getattr(env, "same_runway", None)
+    if callable(fn):
+        return bool(fn(rwy_a, rwy_b))
+    return True
+
+
+def env_stream_key(env: object, entry_fix: str, runway: str | None = None) -> str:
+    fn = getattr(env, "stream_key", None)
+    if callable(fn):
+        return str(fn(entry_fix, runway))
+    return entry_fix
+
+
+def env_are_independent_parallels(env: object, rwy_a: str | None, rwy_b: str | None) -> bool:
+    fn = getattr(env, "are_independent_parallels", None)
+    if callable(fn):
+        return bool(fn(rwy_a, rwy_b))
+    return False
 
 
 @dataclass(frozen=True)
@@ -290,16 +482,19 @@ class FeasibilityReport:
     faf_spacing_violations: tuple[tuple[str, str, float, float], ...] = ()
 
 
-def stabilized_final_length_nm(traj: Trajectory4D, gate: FafGate) -> float:
+def stabilized_final_length_nm(
+    traj: Trajectory4D, gate: FafGate, runway: RunwaySpec | None = None
+) -> float:
     """Along-track length (NM) of the stabilized final ending at the trajectory end.
 
-    Walks back from the last sample over the flown ground track. A segment belongs to the
-    stabilized final if both ends satisfy ``|y| <= final_xtrack_tol_nm``, ``x`` strictly
-    increases and the track angle ``atan2(dy, dx)`` is within ``final_heading_tol_deg`` of
-    the inbound course (+x). On the first failing segment the corridor entry is interpolated
-    when only the cross-track limit is violated, so coarse sampling does not under-count.
+    Walks back from the last sample over the flown ground track (in ``runway`` local
+    coordinates when provided). A segment belongs to the stabilized final if both ends
+    satisfy ``|ly| <= final_xtrack_tol_nm``, ``lx`` strictly increases and the track angle
+    ``atan2(dly, dlx)`` is within ``final_heading_tol_deg`` of the inbound course (+lx).
+    On the first failing segment the corridor entry is interpolated when only the cross-track
+    limit is violated, so coarse sampling does not under-count.
     """
-    xy = traj.xyz[:, :2]
+    xy = runway.to_local_xy(traj.xyz[:, :2]) if runway is not None else traj.xyz[:, :2]
     if len(xy) >= 2:  # drop exactly repeated consecutive points
         keep = np.concatenate(([True], np.any(np.diff(xy, axis=0) != 0.0, axis=1)))
         xy = xy[keep]
@@ -322,12 +517,56 @@ def stabilized_final_length_nm(traj: Trajectory4D, gate: FafGate) -> float:
     return length
 
 
-def check_faf_gate(traj: Trajectory4D, gate: FafGate) -> list[str]:
+def _established_on_final_time_s(
+    traj: Trajectory4D, gate: FafGate, runway: RunwaySpec | None = None
+) -> float:
+    """Earliest time ``t_est`` from which ``traj`` stays continuously stabilized to the FAF.
+
+    Uses the exact same local-runway stabilization criteria as
+    :func:`stabilized_final_length_nm`. Returns ``+inf`` if the trajectory is not
+    stabilized at its end. Used by the opt-in independent parallel final rule
+    (KDFW-specific FAA simultaneous independent parallel approaches) to waive
+    3 NM horizontal separation *only* after both parallel-runway aircraft are
+    established on their respective final approach courses.
+    """
+    xy = runway.to_local_xy(traj.xyz[:, :2]) if runway is not None else traj.xyz[:, :2]
+    t_s = traj.t_s
+    if len(xy) >= 2:
+        keep = np.concatenate(([True], np.any(np.diff(xy, axis=0) != 0.0, axis=1)))
+        xy = xy[keep]
+        t_s = t_s[keep]
+    if len(xy) < 2:
+        return math.inf
+    tol_y = gate.final_xtrack_tol_nm
+    d = np.diff(xy, axis=0)
+    dx, dy = d[:, 0], d[:, 1]
+    ang = np.degrees(np.arctan2(dy, dx))
+    shape_ok = (dx > 0.0) & (np.abs(ang) <= gate.final_heading_tol_deg)
+    y_in = np.abs(xy[:, 1]) <= tol_y
+    seg_ok = shape_ok & y_in[:-1] & y_in[1:]
+    if not seg_ok[-1]:
+        return math.inf
+    bad = np.flatnonzero(~seg_ok)
+    k = int(bad[-1]) if len(bad) else -1
+    if k < 0:
+        return float(t_s[0])
+    if shape_ok[k] and y_in[k + 1] and not y_in[k]:
+        y0, y1 = float(xy[k, 1]), float(xy[k + 1, 1])
+        s0 = (math.copysign(tol_y, y0) - y0) / (y1 - y0)
+        return float(t_s[k] + s0 * (t_s[k + 1] - t_s[k]))
+    return float(t_s[k + 1])
+
+
+def check_faf_gate(
+    traj: Trajectory4D, gate: FafGate, runway: RunwaySpec | None = None
+) -> list[str]:
     """Verify FAF altitude/speed gate and stabilized final segment."""
     errs: list[str] = []
     if traj.n_samples < 2:
         return ["trajectory has fewer than 2 samples"]
     end_x, end_y, end_z = traj.xyz[-1]
+    if runway is not None:
+        end_x, end_y = runway.to_local(float(end_x), float(end_y))
     dist_faf = math.hypot(end_x, end_y)
     if dist_faf > gate.faf_capture_radius_nm:
         errs.append(f"end point {dist_faf:.2f} NM from FAF (> {gate.faf_capture_radius_nm} NM)")
@@ -341,7 +580,7 @@ def check_faf_gate(traj: Trajectory4D, gate: FafGate) -> list[str]:
             f"FAF CAS {end_cas:.1f} kt outside [{gate.cas_min_kt:.0f}, {gate.cas_max_kt:.0f}]"
         )
 
-    stab = stabilized_final_length_nm(traj, gate)
+    stab = stabilized_final_length_nm(traj, gate, runway=runway)
     if stab < gate.min_stabilized_nm - gate.stabilized_len_tol_nm:
         errs.append(f"stabilized final {stab:.2f} NM shorter than {gate.min_stabilized_nm:.1f} NM")
     return errs
@@ -514,12 +753,31 @@ def check_pair_separation_wake(
     ``env.horiz_sep(wake_ahead, wake_behind)`` and may change over time (overtaking).
     Returns ``(ok, dh, dv, h_req)`` where ``h_req`` is the minimum in force at the reported
     instant (on a pass with no vertical violation, the larger of the two minima).
+
+    Airport-specific independent parallel final waiver: when
+    ``env.are_independent_parallels(a.runway, b.runway)`` is True (opt-in via
+    ``env.independent_parallel_sep_nm``, e.g. KDFW >= 0.71 NM / 4,300 ft per FAA
+    JO 7110.65 §5-9-7), 3 NM horizontal separation is waived strictly for
+    ``t >= max(t_est_a, t_est_b)`` once BOTH aircraft are established on their
+    respective parallel final approach courses. Full 4D separation (3 NM horizontal
+    OR 1,000 ft vertical) remains strictly enforced everywhere before both are
+    established, including during turn-on to final.
     """
     h_ab = env.horiz_sep(a_wake, b_wake)
     h_ba = env.horiz_sep(b_wake, a_wake)
     tt = _merged_times(a, b)
     if tt is None:
         return True, math.inf, math.inf, max(h_ab, h_ba)
+    if env_are_independent_parallels(env, a.runway, b.runway):
+        ra = env_runway_spec(env, a.runway)
+        rb = env_runway_spec(env, b.runway)
+        t_est_a = _established_on_final_time_s(a, ra.faf_gate, ra)
+        t_est_b = _established_on_final_time_s(b, rb.faf_gate, rb)
+        t_waive = max(t_est_a, t_est_b)
+        if math.isfinite(t_waive) and t_waive < float(tt[-1]):
+            if t_waive <= float(tt[0]):
+                return True, math.inf, math.inf, max(h_ab, h_ba)
+            tt = np.concatenate((tt[tt < t_waive], [t_waive]))
     if h_ab != h_ba and len(tt) > 2:
         # add the times at which the leader changes so each interval has one leader
         diff = _remaining_path_nm(a, tt) - _remaining_path_nm(b, tt)
@@ -558,18 +816,20 @@ def check_trajectory_against_scheduled(
         reasons.append("off-chart intervention disallowed in chart-only mode")
     if not (candidate.strangetide_feasible and candidate.reached_gate):
         reasons.append(f"strangetide infeasible ({candidate.status_detail})")
-    reasons.extend(check_faf_gate(candidate, env.faf_gate))
+    rwy = env_runway_spec(env, candidate.runway)
+    reasons.extend(check_faf_gate(candidate, rwy.faf_gate, runway=rwy))
     for kz_name in check_keep_outs(candidate, env.keep_outs):
         reasons.append(f"keep-out violation: {kz_name}")
     if reasons:
         return False, reasons
 
     for other, other_wake in scheduled:
-        # FAF time spacing follows FAF order
-        dt_faf, min_t = _faf_order_spacing(other, other_wake, candidate, candidate_wake, env)
-        if dt_faf < min_t - FAF_SPACING_TOL_S:
-            reasons.append(f"FAF time sep {dt_faf:.1f}s < {min_t:.1f}s with {other.flight_id}")
-            return False, reasons
+        # FAF wake time spacing applies strictly per runway (same-runway pairs only).
+        if env_same_runway(env, other.runway, candidate.runway):
+            dt_faf, min_t = _faf_order_spacing(other, other_wake, candidate, candidate_wake, env)
+            if dt_faf < min_t - FAF_SPACING_TOL_S:
+                reasons.append(f"FAF time sep {dt_faf:.1f}s < {min_t:.1f}s with {other.flight_id}")
+                return False, reasons
         # horizontal minimum follows who is physically ahead at each time
         ok, dh, dv, h_req = check_pair_separation_wake(
             other, other_wake, candidate, candidate_wake, env
@@ -613,7 +873,8 @@ def check_wave_feasibility(
         if not (tr.strangetide_feasible and tr.reached_gate):
             sim_failures.append(f.flight_id)
             reasons.append(f"{f.flight_id}: sim failed ({tr.status_detail})")
-        g_errs = check_faf_gate(tr, env.faf_gate)
+        rwy = env_runway_spec(env, tr.runway or f.runway)
+        g_errs = check_faf_gate(tr, rwy.faf_gate, runway=rwy)
         if g_errs:
             gate_failures.append(f.flight_id)
             reasons.append(f"{f.flight_id}: gate ({'; '.join(g_errs)})")
@@ -625,16 +886,21 @@ def check_wave_feasibility(
     for i in range(len(present)):
         fi = present[i]
         ti = trajectories[fi.flight_id]
+        rwy_i = ti.runway or fi.runway
         for j in range(i + 1, len(present)):
             fj = present[j]
             tj = trajectories[fj.flight_id]
-            dt_faf, min_t = _faf_order_spacing(ti, fi.wake, tj, fj.wake, env)
-            if dt_faf < min_t - FAF_SPACING_TOL_S:
-                spacing_viol.append((fi.flight_id, fj.flight_id, dt_faf, min_t))
-                reasons.append(
-                    f"{fi.flight_id}/{fj.flight_id}: FAF spacing {dt_faf:.1f}s < {min_t:.1f}s"
-                )
-            ok, dh, dv, _ = check_pair_separation_wake(ti, fi.wake, tj, fj.wake, env)
+            rwy_j = tj.runway or fj.runway
+            if env_same_runway(env, rwy_i, rwy_j):
+                dt_faf, min_t = _faf_order_spacing(ti, fi.wake, tj, fj.wake, env)
+                if dt_faf < min_t - FAF_SPACING_TOL_S:
+                    spacing_viol.append((fi.flight_id, fj.flight_id, dt_faf, min_t))
+                    reasons.append(
+                        f"{fi.flight_id}/{fj.flight_id}: FAF spacing {dt_faf:.1f}s < {min_t:.1f}s"
+                    )
+            ti_chk = ti if ti.runway == rwy_i else Trajectory4D(**{**ti.__dict__, "runway": rwy_i})
+            tj_chk = tj if tj.runway == rwy_j else Trajectory4D(**{**tj.__dict__, "runway": rwy_j})
+            ok, dh, dv, _ = check_pair_separation_wake(ti_chk, fi.wake, tj_chk, fj.wake, env)
             if not ok:
                 sep_conflicts.append((fi.flight_id, fj.flight_id, dh, dv))
                 reasons.append(
@@ -671,16 +937,26 @@ _CUT_TOL_NM = 1e-6
 _Run = tuple[NDArray[np.float64], NDArray[np.float64]]  # (polyline (k, 3), clipped ends (c, 2))
 
 
-def _outside_final_runs(xyz: NDArray[np.float64], exclude_final_nm: float) -> list[_Run]:
+def _outside_final_runs(
+    xyz: NDArray[np.float64], exclude_final_nm: float, runway: RunwaySpec | None = None
+) -> list[_Run]:
     """Contiguous polyline runs of ``xyz`` outside the final box, clipped at its boundary.
 
-    The excluded box is ``x >= -exclude_final_nm`` and ``|y| <= 1.0``. Each segment is clipped
-    exactly (no vertex masking, so no phantom segment joins non-adjacent points). Returns
-    ``(run_xyz (k, 3), cut_xy (c, 2))`` with ``cut_xy`` the run ends lying on the box boundary.
+    The excluded box is ``lx >= -exclude_final_nm`` and ``|ly| <= 1.0`` in ``runway``'s
+    local frame (defaulting to the global frame when ``runway`` is None or identity).
+    Each segment is clipped exactly (no vertex masking, so no phantom segment joins
+    non-adjacent points). Returns ``(run_xyz (k, 3), cut_xy (c, 2))`` in global TMA
+    coordinates with ``cut_xy`` the run ends lying on the box boundary.
     """
     if len(xyz) < 2:
         return []
-    p, q = xyz[:-1], xyz[1:]
+    use_local = runway is not None and not runway.is_identity
+    work = (
+        np.column_stack([runway.to_local_xy(xyz[:, :2]), xyz[:, 2]])
+        if use_local and runway is not None
+        else xyz
+    )
+    p, q = work[:-1], work[1:]
     d = q - p
     m = len(p)
     smin = np.zeros(m)
@@ -726,14 +1002,21 @@ def _outside_final_runs(xyz: NDArray[np.float64], exclude_final_nm: float) -> li
             for pt in (pts[0], pts[-1])
             if pt[0] >= -exclude_final_nm - _CUT_TOL_NM and abs(pt[1]) <= 1.0 + _CUT_TOL_NM
         ]
-        runs.append((pts, np.array(cut_pts).reshape(-1, 2)))
+        cut_arr = np.array(cut_pts, dtype=float).reshape(-1, 2)
+        if use_local and runway is not None:
+            pts = np.column_stack([runway.to_global_xy(pts[:, :2]), pts[:, 2]])
+            if len(cut_arr):
+                cut_arr = runway.to_global_xy(cut_arr)
+        runs.append((pts, cut_arr))
     return runs
 
 
-def _prepare_crossing_runs(traj: Trajectory4D, exclude_final_nm: float) -> list[_Run]:
+def _prepare_crossing_runs(
+    traj: Trajectory4D, exclude_final_nm: float, runway: RunwaySpec | None = None
+) -> list[_Run]:
     """Clipped runs downsampled to ~25 vertices each, always keeping a run's last vertex."""
     out: list[_Run] = []
-    for pts, cut_pts in _outside_final_runs(traj.xyz, exclude_final_nm):
+    for pts, cut_pts in _outside_final_runs(traj.xyz, exclude_final_nm, runway=runway):
         step = max(1, len(pts) // 25)
         idx = np.arange(0, len(pts), step)
         if idx[-1] != len(pts) - 1:
@@ -754,17 +1037,27 @@ def count_coaltitude_crossings(
     trajectories: Sequence[Trajectory4D],
     vertical_thresh_ft: float = DEFAULT_VERTICAL_SEP_FT,
     exclude_final_nm: float = 4.5,
+    *,
+    env: TmaEnvironment | None = None,
 ) -> int:
     """Count geometric lateral crossings between trajectories with < vertical_thresh_ft sep.
 
-    Excludes the shared final approach axis (``x >= -exclude_final_nm`` and ``|y| <= 1.0``)
-    by clipping segments at the box boundary (never joining non-adjacent vertices), and does
-    not count two paths merely meeting at the clipped final-box entry as a crossing.
+    Excludes each trajectory's final approach axis (``lx >= -exclude_final_nm`` and
+    ``|ly| <= 1.0``) by clipping segments at the box boundary (never joining non-adjacent
+    vertices), and does not count two paths merely meeting at the clipped final-box entry
+    as a crossing.
     """
     n = len(trajectories)
     if n < 2:
         return 0
-    runs = [_prepare_crossing_runs(tr, exclude_final_nm) for tr in trajectories]
+    runs = [
+        _prepare_crossing_runs(
+            tr,
+            exclude_final_nm,
+            runway=env_runway_spec(env, tr.runway) if env is not None else None,
+        )
+        for tr in trajectories
+    ]
     crossings = 0
     for i in range(n):
         if not runs[i]:
@@ -781,18 +1074,27 @@ def count_crossings_against(
     *,
     vertical_thresh_ft: float = DEFAULT_VERTICAL_SEP_FT,
     exclude_final_nm: float = 4.5,
+    env: TmaEnvironment | None = None,
 ) -> int:
     """Number of ``others`` that ``traj`` crosses co-altitude (same pair test as the full count).
 
     Summing this over sequential placements (each trajectory against those placed before it)
     equals :func:`count_coaltitude_crossings` of the whole wave.
     """
-    mine = _prepare_crossing_runs(traj, exclude_final_nm)
+    mine = _prepare_crossing_runs(
+        traj,
+        exclude_final_nm,
+        runway=env_runway_spec(env, traj.runway) if env is not None else None,
+    )
     if not mine:
         return 0
     count = 0
     for other in others:
-        runs = _prepare_crossing_runs(other, exclude_final_nm)
+        runs = _prepare_crossing_runs(
+            other,
+            exclude_final_nm,
+            runway=env_runway_spec(env, other.runway) if env is not None else None,
+        )
         if runs and _runs_cross(mine, runs, vertical_thresh_ft):
             count += 1
     return count
@@ -883,6 +1185,7 @@ def wave_ops_cost(
             trajs,
             vertical_thresh_ft=env.vertical_sep_ft,
             exclude_final_nm=env.faf_gate.min_stabilized_nm + 0.5,
+            env=env,
         )
     return float(total)
 
@@ -892,13 +1195,14 @@ def wave_occupancy(
     grid: Grid3D,
     *,
     exclude_final_nm: float | None = None,
+    env: TmaEnvironment | None = None,
 ) -> NDArray[np.float64]:
     """Sum of per-aircraft arc-length occupancy ``drho_b`` over a wave.
 
-    If ``exclude_final_nm`` is provided, omits the mandatory stabilized final segment
-    (``x >= -exclude_final_nm`` and ``|y| <= 1.0``) for upstream corridor reuse diagnostics
-    (plan §6 M1). Segments are clipped at the box boundary; no segment is invented between
-    non-adjacent vertices.
+    If ``exclude_final_nm`` is provided, omits each trajectory's mandatory stabilized final
+    segment (``lx >= -exclude_final_nm`` and ``|ly| <= 1.0``) for upstream corridor reuse
+    diagnostics (plan §6 M1). Segments are clipped at the box boundary; no segment is
+    invented between non-adjacent vertices.
     """
     out = grid.zeros()
     for tr in trajectories.values():
@@ -906,7 +1210,8 @@ def wave_occupancy(
             if len(tr.xyz) >= 2:
                 out += grid.occupancy(tr.xyz)
             continue
-        for pts, _ in _outside_final_runs(tr.xyz, exclude_final_nm):
+        rwy = env_runway_spec(env, tr.runway) if env is not None else None
+        for pts, _ in _outside_final_runs(tr.xyz, exclude_final_nm, runway=rwy):
             if len(pts) >= 2:
                 out += grid.occupancy(pts)
     return out

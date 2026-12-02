@@ -26,3 +26,6 @@ data/
 
 # OpenSky credentials (never commit)
 opensky.conf
+
+# macOS AppleDouble files on exFAT volumes
+._*

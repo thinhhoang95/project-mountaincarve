@@ -38,6 +38,7 @@ from mountaincarve.env import (
     ArrivalFlight,
     ArrivalWave,
     FafGate,
+    RunwaySpec,
     TmaEnvironment,
     Trajectory4D,
     WindSpec,
@@ -72,6 +73,8 @@ class WaypointNode:
     radius_nm: float | None = None
     turn_left: bool | None = None  # True = CCW/left, False = CW/right
     ident: str = ""
+    alt_min_ft: float | None = None
+    alt_max_ft: float | None = None
 
 
 @dataclass(frozen=True)
@@ -97,18 +100,33 @@ def _sample_arc_xy(
     return np.column_stack([cx + r * np.cos(angles), cy + r * np.sin(angles)])
 
 
-def tangent_final(x: float, y: float, s_join: float, radius: float) -> list[WaypointNode]:
+def _node_to_global(nd: WaypointNode, runway: RunwaySpec) -> WaypointNode:
+    gx, gy = runway.to_global(nd.x_nm, nd.y_nm)
+    if nd.center_x_nm is not None and nd.center_y_nm is not None:
+        gcx, gcy = runway.to_global(nd.center_x_nm, nd.center_y_nm)
+    else:
+        gcx, gcy = nd.center_x_nm, nd.center_y_nm
+    return replace(nd, x_nm=gx, y_nm=gy, center_x_nm=gcx, center_y_nm=gcy)
+
+
+def tangent_final(
+    x: float, y: float, s_join: float, radius: float, runway: RunwaySpec | None = None
+) -> list[WaypointNode]:
     """Shortest forward straight + circular arc to final with free initial heading.
 
     Both circle centers are normal to the inbound course at JOIN. Each external
     tangent has one direction compatible with forward flight on its circle.
     A point inside one circle can still use the other. The tangent crosses the
     extended final with zero heading error for either allowed intercept limit.
+    When ``runway`` is provided, geometry is computed in local runway coordinates
+    and transformed back to the shared TMA frame.
     """
+    use_local = runway is not None and not runway.is_identity
+    lx, ly = runway.to_local(x, y) if use_local and runway is not None else (x, y)
     paths = []
     for side in (-1, 1):
         cx, cy = -s_join, side * radius
-        dx, dy = x - cx, y - cy
+        dx, dy = lx - cx, ly - cy
         dist = math.hypot(dx, dy)
         if dist < radius - 1e-10:
             continue
@@ -133,6 +151,8 @@ def tangent_final(x: float, y: float, s_join: float, radius: float) -> list[Wayp
                                   "RF", -s_join, cy, radius, side > 0,
                                   "JOIN" if last else f"RFJ{i}"))
     nodes.append(WaypointNode(0.0, 0.0, ident="FAF"))
+    if use_local and runway is not None:
+        return [_node_to_global(nd, runway) for nd in nodes]
     return nodes
 
 
@@ -180,11 +200,13 @@ class ApproachAxis:
 
 
 @lru_cache(maxsize=1024)
-def approach_axis(flight: ArrivalFlight, s_join: float = 4.0) -> ApproachAxis:
+def approach_axis(
+    flight: ArrivalFlight, s_join: float = 4.0, runway: RunwaySpec | None = None
+) -> ApproachAxis:
     """Editable straight portion of the flyable base up to its tangent intercept."""
     x, y = flight.entry_x_nm, flight.entry_y_nm
     radius = min_turn_radius_nm(flight.entry_cas_kt, flight.entry_alt_ft)
-    end = tangent_final(x, y, s_join, radius)[0]
+    end = tangent_final(x, y, s_join, radius, runway=runway)[0]
     heading = leg_heading(WaypointNode(x, y), end)
     length = math.hypot(end.x_nm - x, end.y_nm - y) if end.kind == "TF" else 0.0
     return ApproachAxis(x, y, heading, length)
@@ -236,11 +258,17 @@ def _departure(start: WaypointNode, heading: float, target: WaypointNode,
     return out
 
 
-def filleted_approach(start: WaypointNode, corners: Sequence[WaypointNode], s_join: float,
-                      radius: float, initial_heading: float | None = None) -> list[WaypointNode]:
+def filleted_approach(
+    start: WaypointNode,
+    corners: Sequence[WaypointNode],
+    s_join: float,
+    radius: float,
+    initial_heading: float | None = None,
+    runway: RunwaySpec | None = None,
+) -> list[WaypointNode]:
     """Compile offset vertices to tangent TF/RF legs and the shortest tangent final."""
     last = corners[-1] if corners else start
-    tail = tangent_final(last.x_nm, last.y_nm, s_join, radius)
+    tail = tangent_final(last.x_nm, last.y_nm, s_join, radius, runway=runway)
     out = [start]
     if corners and initial_heading is not None:
         out.extend(_departure(start, initial_heading, corners[0], radius))
@@ -288,17 +316,23 @@ def _advance(nodes: list[WaypointNode], distance: float) -> tuple[list[WaypointN
         out.append(end)
         distance -= length
     if distance <= 1e-8:
-        return out, 0.0
+        hdg = leg_heading(out[-2], out[-1], at_end=True) if len(out) >= 2 else 0.0
+        return out, hdg
     raise ValueError("t_start is beyond the editable approach")
 
 
 @lru_cache(maxsize=8192)
 def build_edit_geometry(
-    flight: ArrivalFlight, chain: EditChain, faf_gate: FafGate | None = None,
+    flight: ArrivalFlight,
+    chain: EditChain,
+    faf_gate: FafGate | None = None,
+    runway: RunwaySpec | None = None,
 ) -> EditGeometry:
     """Build structural RF fillets, activate tactical edits on that route, then rejoin final."""
-    s_join = max(chain.join.s_join_nm, faf_gate.min_stabilized_nm if faf_gate else 4)
-    axis = approach_axis(flight, s_join)
+    gate = faf_gate if faf_gate is not None else (runway.faf_gate if runway is not None else None)
+    min_stab = gate.min_stabilized_nm if gate else 4.0
+    s_join = max(chain.join.s_join_nm, min_stab)
+    axis = approach_axis(flight, s_join, runway=runway)
     start = WaypointNode(axis.x, axis.y, "IF", ident="ENTRY")
     flown = [start]
     cas = flight.entry_cas_kt
@@ -317,8 +351,8 @@ def build_edit_geometry(
             else axis.waypoint(pt, f"D{i}")
             for i, pt in enumerate(chain.structural)
         ]
-        heading = approach_axis(flight, faf_gate.min_stabilized_nm if faf_gate else 4).heading
-        route = filleted_approach(start, corners, s_join, radius, heading)
+        heading = approach_axis(flight, min_stab, runway=runway).heading
+        route = filleted_approach(start, corners, s_join, radius, heading, runway=runway)
         elapsed = 0.0
         for i, tok in enumerate(chain.tokens):
             if isinstance(tok, Speed):
@@ -348,7 +382,7 @@ def build_edit_geometry(
                 flown.append(WaypointNode(flown[-1].x_nm + tok.radius_nm*math.cos(heading),
                                           flown[-1].y_nm + tok.radius_nm*math.sin(heading), ident=f"EXIT{i}"))
                 elapsed += tok.radius_nm / gs
-            route = filleted_approach(flown[-1], corners, s_join, radius, heading)
+            route = filleted_approach(flown[-1], corners, s_join, radius, heading, runway=runway)
         nodes = tuple(flown + route[1:])
     except ValueError as exc:
         return EditGeometry(tuple(flown), nodes_polyline(flown), 0.0, cas, False, str(exc), tuple(times))
@@ -382,6 +416,13 @@ def nodes_to_flight_plan(
             leg.turn = st.TurnDirection.Left if nd.turn_left else st.TurnDirection.Right
         else:
             leg.type = st.LegType.TF
+        if nd.alt_min_ft is not None or nd.alt_max_ft is not None:
+            aw = st.AltitudeWindow()
+            if nd.alt_min_ft is not None:
+                aw.lower = float(nd.alt_min_ft) * st.units.ft
+            if nd.alt_max_ft is not None:
+                aw.upper = float(nd.alt_max_ft) * st.units.ft
+            leg.altitude = aw
         legs.append(leg)
     fp.legs = legs
     return fp
@@ -428,6 +469,7 @@ class StrangetideSimulator:
         self._base_scenario = self._st.load_scenario(str(base_scenario_path))
         self._nominal_cache: dict[tuple[WindSpec, ArrivalFlight], NominalFlightInfo] = {}
         self._chain_cache: OrderedDict[tuple, Trajectory4D] = OrderedDict()
+        self._nodes_cache: OrderedDict[tuple, Trajectory4D] = OrderedDict()
         self._weather_cache: dict[WindSpec, object] = {}
 
     def _weather_for(self, wind: WindSpec) -> object:
@@ -460,12 +502,13 @@ class StrangetideSimulator:
             return float(flight.entry_heading_deg)
         cached = self._entry_heading_cache.get(flight)
         if cached is None:
-            nodes = build_edit_geometry(flight, EditChain(), self.env.faf_gate).nodes
+            rwy = self.env.runway_spec(flight.runway)
+            nodes = build_edit_geometry(flight, EditChain(), rwy.faf_gate, runway=rwy).nodes
             if len(nodes) >= 2:
                 ang = leg_heading(nodes[0], nodes[1])
                 cached = float(self.env.frame.faf_angle_to_true_heading(ang))
             else:
-                cached = float(self.env.frame.runway_heading_deg)
+                cached = float(self.env.frame.faf_angle_to_true_heading(rwy.course_rad))
             self._entry_heading_cache[flight] = cached
         return cached
 
@@ -492,7 +535,7 @@ class StrangetideSimulator:
         prob.initial.speed = flight.entry_cas_kt * st.units.kt
         prob.initial.heading_deg = self.entry_heading_deg(flight)
 
-        gate = self.env.faf_gate
+        gate = self.env.runway_spec(flight.runway).faf_gate
         prob.gate.leg_index = len(nodes) - 1
         aw = st.AltitudeWindow()
         aw.lower = gate.alt_min_ft * st.units.ft
@@ -506,9 +549,24 @@ class StrangetideSimulator:
         prob.gate.min_flap_detent = 0
 
         prof = self._base_scenario.baseline.copy()
-        prof.descent_cas = float(np.clip(target_cas_kt, 185.0, 295.0)) * st.units.kt
+        descent_cas_kt = float(np.clip(target_cas_kt, 185.0, 295.0))
+        prof.descent_cas = descent_cas_kt * st.units.kt
         prof.approach_ias = float(0.5 * (gate.cas_min_kt + gate.cas_max_kt)) * st.units.kt
-        prof.cruise_pressure_altitude = max(flight.entry_alt_ft, 10_000.0) * st.units.ft
+        # Keep cruise altitude at entry altitude so arrivals never climb above their
+        # TMA entry, and cap cruise_mach / climb_cas to match target CAS so level
+        # segments near 10,000 ft never accelerate into the 250 kt speed-limit floor.
+        prof.cruise_pressure_altitude = float(flight.entry_alt_ft) * st.units.ft
+        alt_m = max(0.0, min(float(flight.entry_alt_ft) * 0.3048, 11_000.0))
+        t_k = max(216.65, 288.15 - 0.0065 * alt_m)
+        a_mps = math.sqrt(1.4 * 287.05 * t_k)
+        sigma = (t_k / 288.15) ** 4.2561
+        cruise_cas_kt = min(
+            descent_cas_kt,
+            245.0 if flight.entry_alt_ft <= 10_500.0 else descent_cas_kt,
+        )
+        tas_mps = (cruise_cas_kt * M_PER_NM / 3600.0) / math.sqrt(max(sigma, 0.15))
+        prof.cruise_mach = float(np.clip(tas_mps / a_mps, 0.30, 0.78))
+        prof.climb_cas = min(prof.descent_cas, prof.speed_limit_ias)
         prof.automatic_speedbrake = True
         return (prob, prof, self._settings)
 
@@ -535,6 +593,7 @@ class StrangetideSimulator:
                 all_met=False,
                 status_detail=str(getattr(st_traj, "status_detail", "empty trajectory")),
                 off_chart=off_chart,
+                runway=flight.runway,
             )
         t_s = flight.entry_time_s + (t_raw - t_raw[0])
         xs, ys = self.env.frame.to_faf_many(st_traj.lat_deg, st_traj.lon_deg)
@@ -554,6 +613,7 @@ class StrangetideSimulator:
             all_met=bool(st_traj.all_met),
             status_detail=str(st_traj.status_detail),
             off_chart=off_chart,
+            runway=flight.runway,
         )
 
     def simulate_nodes_batch(
@@ -563,12 +623,19 @@ class StrangetideSimulator:
         """Simulate a batch of ``(flight, nodes, target_cas_kt, wind, n_tokens, off_chart)``."""
         jobs: list[tuple[object, object, object]] = []
         job_indices: list[int] = []
+        job_keys: list[tuple] = []
         results: list[Trajectory4D | None] = [None] * len(specs)
 
         for idx, (flight, nodes, cas_kt, wind, n_tok, off_chart) in enumerate(specs):
+            key = (flight, tuple(nodes), float(cas_kt), wind, int(n_tok), bool(off_chart))
+            cached = self._nodes_cache.get(key)
+            if cached is not None:
+                results[idx] = cached
+                self._nodes_cache.move_to_end(key)
+                continue
             job = self._build_job(flight, nodes, cas_kt, wind)
             if job is None:
-                results[idx] = Trajectory4D(
+                res = Trajectory4D(
                     flight_id=flight.flight_id,
                     t_s=np.array([flight.entry_time_s], dtype=float),
                     xyz=np.array([[flight.entry_x_nm, flight.entry_y_nm, flight.entry_alt_ft]], dtype=float),
@@ -581,16 +648,25 @@ class StrangetideSimulator:
                     all_met=False,
                     status_detail="compile_plan failed",
                     off_chart=off_chart,
+                    runway=flight.runway,
                 )
+                results[idx] = res
+                self._nodes_cache[key] = res
             else:
                 jobs.append(job)
                 job_indices.append(idx)
+                job_keys.append(key)
 
         if jobs:
             st_trajs = self._st.simulate_many(jobs)
-            for job_i, st_tr in zip(job_indices, st_trajs, strict=True):
+            for job_i, key, st_tr in zip(job_indices, job_keys, st_trajs, strict=True):
                 flight, _nodes, _cas, _wind, n_tok, off_chart = specs[job_i]
-                results[job_i] = self._to_trajectory4d(flight, st_tr, n_tok, off_chart=off_chart)
+                res = self._to_trajectory4d(flight, st_tr, n_tok, off_chart=off_chart)
+                results[job_i] = res
+                self._nodes_cache[key] = res
+
+        while len(self._nodes_cache) > 32_768:
+            self._nodes_cache.popitem(last=False)
 
         return [r for r in results if r is not None]
 
@@ -606,13 +682,14 @@ class StrangetideSimulator:
         specs: list[tuple[ArrivalFlight, Sequence[WaypointNode], float, WindSpec, int, bool]] = []
         valid_indices: list[int] = []
         out: list[Trajectory4D | None] = [None] * len(chains)
+        rwy = self.env.runway_spec(flight.runway)
         for i, ch in enumerate(chains):
             key = (flight, ch, wind, off_chart)
             if key in self._chain_cache:
                 out[i] = self._chain_cache[key]
                 self._chain_cache.move_to_end(key)
                 continue
-            geom = build_edit_geometry(flight, ch, self.env.faf_gate)
+            geom = build_edit_geometry(flight, ch, rwy.faf_gate, runway=rwy)
             if not geom.valid:
                 out[i] = Trajectory4D(
                     flight_id=flight.flight_id,
@@ -627,6 +704,7 @@ class StrangetideSimulator:
                     all_met=False,
                     status_detail=geom.invalid_reason,
                     off_chart=off_chart,
+                    runway=flight.runway,
                 )
             else:
                 specs.append((flight, geom.nodes, geom.target_cas_kt, wind, ch.n_tokens, off_chart))
@@ -649,8 +727,9 @@ class StrangetideSimulator:
             key = (wave.wind, f)
             if key in self._nominal_cache:
                 continue
+            rwy = self.env.runway_spec(f.runway)
             base = EditChain()
-            length = build_edit_geometry(f, base, self.env.faf_gate).total_length_nm
+            length = build_edit_geometry(f, base, rwy.faf_gate, runway=rwy).total_length_nm
             # Vary only speed and the legal final station of the same tangent family.
             # This measures descent/deceleration time versus path length without
             # prescribing a lateral delay manoeuvre. Only flyable probes enter the fit.
@@ -659,7 +738,7 @@ class StrangetideSimulator:
                 tokens = () if cas == f.entry_cas_kt else (Speed(0, cas),)
                 for extension in (0.0, length / 6, length / 3, 2 * length / 3):
                     chain = EditChain(tokens=tokens, join=StabilizedJoin(
-                        self.env.faf_gate.min_stabilized_nm + extension))
+                        rwy.faf_gate.min_stabilized_nm + extension))
                     if chain != base:
                         probes.append(chain)
             trajs = self.simulate_chains_batch(f, probes, wave.wind)
@@ -671,11 +750,13 @@ class StrangetideSimulator:
             verified = [(ch, tr) for ch, tr in zip(probes, trajs, strict=True) if flyable(tr)]
             samples = []
             for ch, tr in verified:
-                geom = build_edit_geometry(f, ch, self.env.faf_gate)
+                geom = build_edit_geometry(f, ch, rwy.faf_gate, runway=rwy)
                 samples.append((geom.target_cas_kt, geom.total_length_nm,
                                 tr.faf_time_s - f.entry_time_s))
             if not flyable(trajs[0]):
-                candidates = generate_candidates(f, 0.0, expanded=True, n_candidates=64)
+                candidates = generate_candidates(
+                    f, 0.0, expanded=True, n_candidates=64, runway=rwy
+                )
                 rollouts = self.simulate_chains_batch(f, candidates, wave.wind)
                 verified.extend((ch, tr) for ch, tr in zip(candidates, rollouts, strict=True)
                                 if flyable(tr))

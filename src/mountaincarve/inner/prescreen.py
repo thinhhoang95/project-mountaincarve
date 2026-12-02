@@ -23,6 +23,8 @@ from mountaincarve.env import (
     WakeClass,
     WindSpec,
     check_trajectory_against_scheduled,
+    env_runway_spec,
+    env_same_runway,
     flight_ops_cost,
 )
 from mountaincarve.inner.grammar import EditChain
@@ -173,10 +175,11 @@ def prescreen_candidates(
     """
     if t_floor_s is None and allow_earlier_than_slot is not None:
         t_floor_s = None if allow_earlier_than_slot else t_slot_s
-    nom_geom = build_edit_geometry(flight, EditChain(), env.faf_gate)
+    rwy = env_runway_spec(env, flight.runway)
+    nom_geom = build_edit_geometry(flight, EditChain(), rwy.faf_gate, runway=rwy)
     nom_len = max(1.0, nom_geom.total_length_nm)
     profile = nominal_profile(nom_info)
-    target_faf_alt = 0.5 * (env.faf_gate.alt_min_ft + env.faf_gate.alt_max_ft)
+    target_faf_alt = 0.5 * (rwy.faf_gate.alt_min_ft + rwy.faf_gate.alt_max_ft)
     cw = env.cost_weights
     has_weights = weights is not None and bool(np.any(weights > 0.0))
 
@@ -184,7 +187,7 @@ def prescreen_candidates(
     rejected: list[PrescreenResult] = []
 
     for ch in chains:
-        geom = build_edit_geometry(flight, ch, env.faf_gate)
+        geom = build_edit_geometry(flight, ch, rwy.faf_gate, runway=rwy)
         if not geom.valid:
             rejected.append(
                 PrescreenResult(
@@ -277,12 +280,16 @@ def floor_from_scheduled(
     wake: WakeClass,
     t_slot_s: float,
     env: TmaEnvironment,
+    *,
+    runway: str = "",
 ) -> float | None:
-    """Hard FAF floor: latest leader at or before the slot plus its wake time separation."""
+    """Hard FAF floor: latest same-runway leader at or before the slot plus wake time sep."""
     floors = [
         tr.faf_time_s + env.time_sep(w, wake)
         for tr, w in scheduled
-        if math.isfinite(tr.faf_time_s) and tr.faf_time_s <= t_slot_s
+        if math.isfinite(tr.faf_time_s)
+        and tr.faf_time_s <= t_slot_s
+        and env_same_runway(env, tr.runway, runway)
     ]
     return max(floors) if floors else None
 
@@ -318,7 +325,9 @@ def calibrate_prescreen(
     than the same floor (minus the separation tolerance).
     """
     if t_floor_s is None:
-        t_floor_s = floor_from_scheduled(scheduled, flight.wake, t_slot_s, env)
+        t_floor_s = floor_from_scheduled(
+            scheduled, flight.wake, t_slot_s, env, runway=flight.runway
+        )
     survivors, rejected = prescreen_candidates(
         flight, chains, nom_info, t_slot_s, env, weights, eta_tol_s=eta_tol_s, t_floor_s=t_floor_s
     )

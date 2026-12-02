@@ -9,7 +9,14 @@ from dataclasses import dataclass, replace
 import numpy as np
 from numpy.typing import NDArray
 
-from mountaincarve.env import ArrivalWave, TmaEnvironment, flight_ops_cost
+from mountaincarve.env import (
+    ArrivalWave,
+    TmaEnvironment,
+    env_is_multi_runway,
+    env_runway_spec,
+    env_stream_key,
+    flight_ops_cost,
+)
 from mountaincarve.inner.candidates import DonorRoute
 from mountaincarve.inner.grammar import MAX_OFFSET_NM, Arc, EditChain, Fix, Vector
 from mountaincarve.inner.sequencer import SequencerConfig, WaveSolution, solve_wave
@@ -132,7 +139,9 @@ def _motif_records(
         t_nom = noms[f.flight_id].t_nom_s
         delay = max(0.0, tr.faf_time_s - t_nom)
         cost = flight_ops_cost(tr, t_nom, env.cost_weights)
-        out.append((wave.wave_id, f.flight_id, f.entry_fix, delay, ch, cost))
+        out.append(
+            (wave.wave_id, f.flight_id, env_stream_key(env, f.entry_fix, f.runway), delay, ch, cost)
+        )
     return out
 
 
@@ -146,8 +155,7 @@ def _extract_donor_pool(
     Groups near-identical upstream corridors (quantized to 1.0 NM) to track support counts
     while preserving both high-support trunks and low-support singletons as crossover donors.
     """
-    counts: dict[tuple[str, float, tuple[tuple[int, int], ...]], list[DonorRoute]] = {}
-    x_cut = -(getattr(getattr(env, "faf_gate", None), "min_stabilized_nm", 4.0) + 1.0)
+    counts: dict[tuple[str, str, float, tuple[tuple[int, int], ...]], list[DonorRoute]] = {}
     for wid in sorted(sols):
         sol = sols[wid]
         wave = waves_by_id.get(wid)
@@ -158,8 +166,11 @@ def _extract_donor_pool(
             ch = sol.chains.get(f.flight_id)
             if tr is None or ch is None:
                 continue
+            rwy = env_runway_spec(env, f.runway)
+            x_cut = -(rwy.faf_gate.min_stabilized_nm + 1.0)
             xy = np.asarray(tr.xyz[:, :2], dtype=float)
-            keep = ~((xy[:, 0] >= x_cut) & (np.abs(xy[:, 1]) <= 1.0))
+            lxy = rwy.to_local_xy(xy)
+            keep = ~((lxy[:, 0] >= x_cut) & (np.abs(lxy[:, 1]) <= 1.0))
             pts = xy[keep] if int(np.sum(keep)) >= 2 else xy
             if len(pts) < 2:
                 continue
@@ -176,13 +187,22 @@ def _extract_donor_pool(
                 for frac in (0.30, 0.55, 0.80)
             )
             s_join = round(float(ch.join.s_join_nm), 1)
-            key = (f.entry_fix, s_join, tuple((round(p.x_nm), round(p.y_nm)) for p in fixes))
-            counts.setdefault(key, []).append(DonorRoute(f.entry_fix, fixes, s_join, 1))
+            rwy_key = f.runway if env_is_multi_runway(env) else ""
+            key = (f.entry_fix, rwy_key, s_join, tuple((round(p.x_nm), round(p.y_nm)) for p in fixes))
+            counts.setdefault(key, []).append(
+                DonorRoute(f.entry_fix, fixes, s_join, 1, runway=rwy_key)
+            )
     donors = [
-        DonorRoute(items[0].entry_fix, items[0].fixes, items[0].s_join_nm, support=len(items))
+        DonorRoute(
+            items[0].entry_fix,
+            items[0].fixes,
+            items[0].s_join_nm,
+            support=len(items),
+            runway=items[0].runway,
+        )
         for items in counts.values()
     ]
-    donors.sort(key=lambda d: (-d.support, d.entry_fix, d.s_join_nm, d.fixes))
+    donors.sort(key=lambda d: (-d.support, d.entry_fix, d.runway, d.s_join_nm, d.fixes))
     return tuple(donors)
 
 

@@ -85,6 +85,8 @@ def env_view(env: TmaEnvironment) -> dict[str, Any]:
         "faf_latlon": faf_latlon,
         "grid": grid_view(env.grid),
         "faf_gate": clean(env.faf_gate),
+        "runways": [clean(r) for r in getattr(env, "runways", ())],
+        "independent_parallel_sep_nm": clean(getattr(env, "independent_parallel_sep_nm", None)),
         "keep_outs": [clean(k) for k in env.keep_outs],
         "cost_weights": clean(env.cost_weights),
         "vertical_sep_ft": env.vertical_sep_ft,
@@ -114,6 +116,7 @@ def wave_bank_view(waves: Iterable[ArrivalWave]) -> list[dict[str, Any]]:
                         "entry_cas_kt": f.entry_cas_kt,
                         "wake": f.wake,
                         "aircraft_type": f.aircraft_type,
+                        "runway": f.runway,
                     }
                     for f in w.flights
                 ],
@@ -281,6 +284,7 @@ def chart_view(chart: Any) -> dict[str, Any]:
             {
                 "branch_id": b.branch_id,
                 "entry_fix": b.entry_fix,
+                "runway": getattr(b, "runway", ""),
                 "support_count": b.support_count,
                 "wave_ids": list(b.wave_ids),
                 "median_delay_s": clean(b.median_delay_s),

@@ -32,6 +32,25 @@ Without it, `uv sync` would create a fresh `.venv` on D:. VS Code picks the inte
 terminal env var up from `.vscode/settings.json`. Python is pinned to 3.13 because the
 strangetide extension is built as `cp313`.
 
+## Environment setup (macOS)
+
+Same idea on macOS: the repo sits on an exFAT volume, so the env lives on the internal disk
+(`~/.venvs/mountaincarve`). Source `scripts/env.sh` in each new shell (sets
+`UV_PROJECT_ENVIRONMENT`, creates the env if missing, activates it), then build and link
+strangetide in one step:
+
+```bash
+source scripts/env.sh
+uv sync --all-extras
+scripts/build_strangetide_macos.sh
+```
+
+The build script uses the `macos-release` preset but puts the build tree in
+`~/.cache/strangetide/macos-release` (exFAT's AppleDouble `._*` files break CMake's
+FetchContent extraction under `../project-strangetide/build`), takes cmake/ninja/nanobind
+from a separate `~/.venvs/strangetide-build` env, and finishes with `link_strangetide.py --dir`.
+The Windows steps below are unchanged.
+
 ## Linking strangetide
 
 strangetide is a CMake project, not a wheel. Build its Python binding, then point this
@@ -125,6 +144,30 @@ with RunRecorder(out_dir / "monitor" / "phase1", sim=sim) as rec:
 
 Details: [docs/src/monitor/README.md](docs/src/monitor/README.md).
 
+## Multi-entry and multi-runway scaling (KDFW)
+
+`mountaincarve` supports multiple simultaneous landing runways and all four corner-post
+entry streams (`NW`, `SW`, `NE`, `SE`) in a single shared TMA Cartesian frame via
+`RunwaySpec` (`env.py`) and `make_kdfw_env(runways=...)` /
+`build_multi_runway_waves_from_adsb(...)` (`adsb/waves.py`). This enables gradual scaling
+from single-runway 4-entry (`18R`), to one-direction parallel runways (`18R`+`17C`,
+`18R`+`17C`+`17L`, optional diagonal `13R`), and then opposite-direction North flow
+(`36L`+`35C`, `36L`+`35C`+`35R`).
+
+> **KDFW-specific assumptions vs. airport-agnostic core:**
+> The optimization core (`env.py`, `inner/`, `outer/`, `chart/`) is airport-agnostic: it operates
+> on arbitrary `RunwaySpec` geometries, keep-out polygons, and `FafGate` bounds. The items below
+> are **KDFW-specific** (clearly marked in `adsb/waves.py` and `scripts/run_scaling_experiments.py`)
+> and should be adapted when extending the framework to other airports:
+>
+> | Setting | KDFW Value | Why KDFW-specific / How to Port |
+> | :--- | :--- | :--- |
+> | `independent_parallel_sep_nm` | `0.71` NM (4,300 ft) | FAA JO 7110.65 §5-9-7 simultaneous independent parallel approaches for KDFW's spaced parallels (`18R`/`17C` at 1.45 NM, `17C`/`17L` at 0.82 NM, reciprocals `36L`/`35C`/`35R`). Waives 3 NM horizontal sep *only* once both aircraft are established on distinct parallel finals; 3 NM / 1,000 ft holds everywhere earlier (incl. turn-on), and FAF wake spacing/CPS remain per runway. Defaults to `None` (disabled) on generic `TmaEnvironment`; disable via `independent_parallel_sep_nm=None`. |
+> | Corner-post streams (`_assign_stream`) | 4 quadrants (`NW`, `SW`, `NE`, `SE`) | Models KDFW TRACON's four corner posts. Other airports should define airport-specific entry fixes or bearing clusters. |
+> | `entry_capture_nm` | `10.0` NM (`KDFW_QUADRANT_ENTRY_CAPTURE_NM`) | Broad 90° quadrant streams span 11–30 NM along KDFW's 38 NM ring (p90 spread 2.5–8.6 NM from median). Airports with tight point-fix STAR entries should keep the generic `6.0` NM default. |
+> | Departure keep-outs | Inner parallels `18L`/`17R` (South) or `36R`/`35L` (North) | Reflects KDFW's inner-departure / outer-arrival parallel layout. Crossing or offset departure corridors at other airports need custom polygons. |
+> | `FafGate` & grid bounds | 2,400–3,800 ft MSL, `[-56, +56]` NM | Matches KDFW's 607 ft field elevation and 38 NM entry ring. Adjust for higher-elevation or larger/smaller TMAs. |
+
 ## Test
 
 ```powershell
@@ -146,7 +189,7 @@ uv run pytest -m '""'        # everything
   (concave penalty, MM weights, acceptance), `inner/` (sequencer), `outer/` (Phase 1),
   `chart/` (Phase 2), `adsb/` (OpenSky download + arrival demand), `_strangetide` (import bridge)
 - `data/`: downloaded data, gitignored (layout in [docs/src/adsb/README.md](docs/src/adsb/README.md))
-- `scripts/`: `link_strangetide.py`
+- `scripts/`: `link_strangetide.py`, `env.ps1` / `env.sh` (Windows / macOS env), `build_strangetide_macos.sh`
 - `tests/`: pytest suite
 - `docs/`: plans and the feature map
 - `output/`: timestamped experiment batches (see `AGENTS.md`)

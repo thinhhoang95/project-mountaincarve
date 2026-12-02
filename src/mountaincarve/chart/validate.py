@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numpy.typing import NDArray
 
-from mountaincarve.env import TmaEnvironment
+from mountaincarve.env import TmaEnvironment, env_runway_spec, env_same_runway
 from mountaincarve.inner.simulator import min_turn_radius_nm
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -143,15 +143,17 @@ def validate_branch(
     if n < 3:
         add("structure", f"needs at least IF, JOIN, FAF nodes, got {n}")
         return out
+    rwy = env_runway_spec(env, getattr(branch, "runway", ""))
     if min_final_nm is None:
-        min_final_nm = float(env.faf_gate.min_stabilized_nm)
+        min_final_nm = float(rwy.faf_gate.min_stabilized_nm)
     pos = [(float(nd.x_nm), float(nd.y_nm)) for nd in nodes]
+    lpos = [rwy.to_local(x, y) for x, y in pos]
 
     if nodes[0].kind != "IF":
         add("structure", f"first node kind is {nodes[0].kind!r}, expected 'IF'")
-    if math.hypot(*pos[-1]) > _AXIS_TOL_NM:
+    if math.hypot(*lpos[-1]) > _AXIS_TOL_NM:
         add("structure", f"last node {pos[-1]} is not the FAF origin")
-    jx, jy = pos[-2]
+    jx, jy = lpos[-2]
     if abs(jy) > _AXIS_TOL_NM or jx >= 0.0:
         add("structure", f"JOIN ({jx:.3f}, {jy:.3f}) is not on the negative x-axis")
 
@@ -198,10 +200,10 @@ def validate_branch(
 
     if nodes[-1].kind == "RF":
         add("final_alignment", "final node is an RF arc; the final leg must be a straight TF")
-    final_len = pos[-1][0] - pos[-2][0]
+    final_len = lpos[-1][0] - lpos[-2][0]
     if final_len < min_final_nm - 1e-9:
         add("final_length", f"final leg {final_len:.2f} NM < {min_final_nm:.2f} NM")
-    d_fin = _unit(pos[-2], pos[-1])
+    d_fin = _unit(lpos[-2], lpos[-1])
     if d_fin is not None and _angle_between(d_fin, (1.0, 0.0)) > 1.0:
         add("final_alignment", "final leg does not run along +x")
     # track at JOIN: tangent of an arriving RF, else the incoming straight leg
@@ -211,7 +213,8 @@ def validate_branch(
     else:
         d_join = _unit(pos[-3], pos[-2])
     if d_join is not None:
-        turn = _angle_between(d_join, (1.0, 0.0))
+        rwy_dir = (math.cos(rwy.course_rad), math.sin(rwy.course_rad))
+        turn = _angle_between(d_join, rwy_dir)
         if turn > max_join_turn_deg:
             add("join_angle", f"track change at JOIN {turn:.1f} deg > {max_join_turn_deg:.1f} deg")
 
@@ -290,10 +293,19 @@ def validate_chart(chart: ProcedureChart, env: TmaEnvironment, **kw: Any) -> lis
             pb, cb, sb, alt_b = sampled[j]
             fixes_a = np.array([(nd.x_nm, nd.y_nm) for nd in branches[i].nodes], dtype=float)
             fixes_b = np.array([(nd.x_nm, nd.y_nm) for nd in branches[j].nodes], dtype=float)
+            rwy_i = getattr(branches[i], "runway", "")
+            rwy_j = getattr(branches[j], "runway", "")
+            same_rwy = env_same_runway(env, rwy_i, rwy_j)
+            rwy_spec = env_runway_spec(env, rwy_i) if same_rwy else None
             seen: list[tuple[float, float]] = []
             for x, y, ia, ib in _crossings(pa, pb):
-                if x >= x_cut and abs(y) <= 1.0:
-                    continue
+                if same_rwy and rwy_spec is not None:
+                    lx, ly = rwy_spec.to_local(x, y)
+                    rwy_x_cut = -(
+                        float(kw.get("min_final_nm") or rwy_spec.faf_gate.min_stabilized_nm) + 0.5
+                    )
+                    if lx >= rwy_x_cut and abs(ly) <= 1.0:
+                        continue
                 # Chords that approximate the same banked merge at different
                 # sampling phases cross repeatedly inside the true circle.
                 # Such intersections are absent on the actual codirectional RF.

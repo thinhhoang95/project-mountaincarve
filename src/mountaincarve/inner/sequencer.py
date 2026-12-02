@@ -20,6 +20,9 @@ from mountaincarve.env import (
     check_trajectory_against_scheduled,
     check_wave_feasibility,
     count_crossings_against,
+    env_runway_ident,
+    env_runway_spec,
+    env_stream_key,
     flight_ops_cost,
     wave_occupancy,
     wave_ops_cost,
@@ -110,13 +113,27 @@ def _realized_order(trajs: dict[str, Trajectory4D]) -> tuple[str, ...]:
 
 
 def _realized_cps_violations(
-    trajs: dict[str, Trajectory4D], fcfs_rank: dict[str, int], cps: int
+    trajs: dict[str, Trajectory4D],
+    fcfs_rank: dict[str, int],
+    cps: int,
+    rwy_of: dict[str, str] | None = None,
 ) -> list[str]:
-    """Flights whose realized FAF rank is farther than ``cps`` from their FCFS rank."""
+    """Flights whose realized per-runway FAF rank is farther than ``cps`` from FCFS rank."""
     out = []
-    for pos, fid in enumerate(_realized_order(trajs), start=1):
-        if abs(pos - fcfs_rank[fid]) > cps:
-            out.append(f"{fid}: realized FAF rank {pos} vs FCFS rank {fcfs_rank[fid]} (cps={cps})")
+    if rwy_of is None or len(set(rwy_of.values())) <= 1:
+        for pos, fid in enumerate(_realized_order(trajs), start=1):
+            if abs(pos - fcfs_rank[fid]) > cps:
+                out.append(f"{fid}: realized FAF rank {pos} vs FCFS rank {fcfs_rank[fid]} (cps={cps})")
+        return out
+    by_rwy: dict[str, dict[str, Trajectory4D]] = {}
+    for fid, tr in trajs.items():
+        by_rwy.setdefault(rwy_of[fid], {})[fid] = tr
+    for rwy, r_trajs in sorted(by_rwy.items()):
+        for pos, fid in enumerate(_realized_order(r_trajs), start=1):
+            if abs(pos - fcfs_rank[fid]) > cps:
+                out.append(
+                    f"{fid} ({rwy}): realized FAF rank {pos} vs FCFS rank {fcfs_rank[fid]} (cps={cps})"
+                )
     return out
 
 
@@ -148,6 +165,8 @@ def _evaluate_flight_candidates(
     that must land before, ceiling from those that must land after). Returns up to ``n_keep``
     verified candidates ordered by cost, with FAF times at least ``_ALT_MIN_DT_S`` apart.
     """
+    rwy = env_runway_spec(env, flight.runway)
+    mkey = env_stream_key(env, flight.entry_fix, flight.runway)
     dt_req = max(0.0, t_slot_s - nom_info.t_nom_s)
     requested_bucket = dt_req * flight.entry_cas_kt * 1.12 / (3600 * env.grid.cell_nm)
     priced = guided[min(guided, key=lambda k: abs(k-requested_bucket))] if guided else ()
@@ -162,6 +181,8 @@ def _evaluate_flight_candidates(
         guided=priced,
         trust_nm=cfg.trust_nm,
         donors=donors,
+        runway=rwy,
+        motif_key=mkey,
     )
     extra_chains = list(extra_chains or [])
     if nom_info.reference_chain != EditChain():
@@ -201,6 +222,7 @@ def _evaluate_flight_candidates(
                     sched_trajs,
                     vertical_thresh_ft=env.vertical_sep_ft,
                     exclude_final_nm=excl_nm,
+                    env=env,
                 )
                 if use_cross
                 else 0
@@ -280,6 +302,8 @@ def _evaluate_flight_candidates(
         guided=priced,
         trust_nm=cfg.trust_nm,
         donors=donors,
+        runway=rwy,
+        motif_key=mkey,
     )
     already_tested = set(top_chains) | set(rem_chains)
     fresh_exp = [c for c in expanded_chains if c not in already_tested]
@@ -358,9 +382,16 @@ def solve_wave(
     noms = sim.get_wave_nominals(wave)
     flights_by_id = {f.flight_id: f for f in wave.flights}
 
-    # FCFS order by nominal FAF ETA (1-based ranks)
+    # Per-runway FCFS order by nominal FAF ETA (1-based ranks within each runway)
+    rwy_of = {fid: env_runway_ident(env, f.runway) for fid, f in flights_by_id.items()}
     fcfs_ids = sorted(flights_by_id.keys(), key=lambda fid: (noms[fid].t_nom_s, fid))
-    fcfs_rank = {fid: idx + 1 for idx, fid in enumerate(fcfs_ids)}
+    fcfs_rank: dict[str, int] = {}
+    by_rwy_counts: dict[str, int] = {}
+    for fid in fcfs_ids:
+        r = rwy_of[fid]
+        by_rwy_counts[r] = by_rwy_counts.get(r, 0) + 1
+        fcfs_rank[fid] = by_rwy_counts[r]
+    multi_rwy = len(by_rwy_counts) > 1
     nom_times = {fid: noms[fid].t_nom_s for fid in fcfs_ids}
 
     w_arr = weights if weights is not None else env.grid.zeros()
@@ -380,7 +411,7 @@ def solve_wave(
 
     def _wave_ok(tm: dict[str, Trajectory4D]) -> bool:
         return check_wave_feasibility(wave, tm, env).feasible and not _realized_cps_violations(
-            tm, fcfs_rank, cfg.cps
+            tm, fcfs_rank, cfg.cps, rwy_of
         )
 
     incumbent = None
@@ -407,6 +438,38 @@ def solve_wave(
         fid: env.cost_weights.w_fuel * max(0.0, noms[fid].nominal_traj.fuel_kg) for fid in fcfs_ids
     }
 
+    def _same_rwy_sep(sched_ids: list[str], trajs_map: dict[str, Trajectory4D], fid: str) -> float:
+        r = rwy_of[fid]
+        wake = flights_by_id[fid].wake
+        return separation_time(
+            (trajs_map[pid].faf_time_s, env.time_sep(flights_by_id[pid].wake, wake))
+            for pid in sched_ids
+            if rwy_of[pid] == r
+        )
+
+    def _eligible_for_state(state: _BeamState, step: int) -> list[str]:
+        if not multi_rwy:
+            return cps_candidates(step, state.unscheduled, cfg.cps)
+        best_rwy: tuple[float, str, list[str]] | None = None
+        active_rwys = sorted({rwy_of[fid] for fid in state.unscheduled})
+        for r in active_rwys:
+            step_r = 1 + sum(1 for pid in state.scheduled_ids if rwy_of[pid] == r)
+            unsched_r = {fid: rank for fid, rank in state.unscheduled.items() if rwy_of[fid] == r}
+            cands_r = cps_candidates(step_r, unsched_r, cfg.cps)
+            if not cands_r:
+                return []  # CPS deadline missed on this runway: prune state
+            t_earliest = min(
+                max(
+                    _same_rwy_sep(state.scheduled_ids, state.trajs, fid),
+                    nom_times[fid],
+                )
+                for fid in cands_r
+            )
+            key = (t_earliest, r, cands_r)
+            if best_rwy is None or key[:2] < best_rwy[:2]:
+                best_rwy = key
+        return best_rwy[2] if best_rwy is not None else []
+
     def _heuristic_and_feasible(
         sched_ids: list[str],
         trajs_map: dict[str, Trajectory4D],
@@ -415,12 +478,8 @@ def solve_wave(
         """Admissible lower bound on remaining unscheduled flights; None if any is unreachable."""
         h = 0.0
         for uid in unsched:
-            uf = flights_by_id[uid]
             uinfo = noms[uid]
-            t_sep_u = separation_time(
-                (trajs_map[pid].faf_time_s, env.time_sep(flights_by_id[pid].wake, uf.wake))
-                for pid in sched_ids
-            )
+            t_sep_u = _same_rwy_sep(sched_ids, trajs_map, uid)
             if t_sep_u > uinfo.t_max_s:
                 return None
             forced_delay = max(0.0, t_sep_u - uinfo.t_nom_s)
@@ -432,7 +491,7 @@ def solve_wave(
     for step in range(1, n_flights + 1):
         next_beam: list[_BeamState] = []
         for state in beam:
-            eligible = cps_candidates(step, state.unscheduled, cfg.cps)
+            eligible = _eligible_for_state(state, step)
             if not eligible:
                 continue
             scheduled_pairs = [
@@ -441,14 +500,7 @@ def solve_wave(
             for fid in eligible:
                 flight = flights_by_id[fid]
                 info = noms[fid]
-                leaders = [
-                    (
-                        state.trajs[pid].faf_time_s,
-                        env.time_sep(flights_by_id[pid].wake, flight.wake),
-                    )
-                    for pid in state.scheduled_ids
-                ]
-                t_sep = separation_time(leaders)
+                t_sep = _same_rwy_sep(state.scheduled_ids, state.trajs, fid)
                 t_slot = target_slot(t_sep, info.t_min_s, info.t_max_s)
                 if t_slot is None:
                     continue
@@ -459,7 +511,7 @@ def solve_wave(
                     if incumbent_chains and fid in incumbent_chains
                     else None
                 )
-                # Must land after everything already scheduled (realized order = placement order)
+                # Must land after every already-scheduled flight on the SAME runway
                 floor = t_sep if math.isfinite(t_sep) else None
                 cands, n_s = _evaluate_flight_candidates(
                     wave.wave_id,
@@ -506,7 +558,7 @@ def solve_wave(
                     )
 
         if not next_beam:
-            attempted = sorted({fid for state in beam for fid in cps_candidates(step, state.unscheduled, cfg.cps)})
+            attempted = sorted({fid for state in beam for fid in _eligible_for_state(state, step)})
             failure = f"beam emptied at step {step}/{n_flights} for {', '.join(attempted)}"
             beam = []
             break
@@ -549,8 +601,9 @@ def solve_wave(
             info = noms[fid]
             others = [(trajs[oid], flights_by_id[oid].wake) for oid in trajs if oid != fid]
             cur_tr = trajs[fid]
-            # Keep the flight between its realized neighbours
-            order = _realized_order(trajs)
+            # Keep the flight between its realized same-runway neighbours
+            same_rwy_trajs = {oid: tr for oid, tr in trajs.items() if rwy_of[oid] == rwy_of[fid]}
+            order = _realized_order(same_rwy_trajs)
             pos = order.index(fid)
             floor = separation_time(
                 (trajs[p].faf_time_s, env.time_sep(flights_by_id[p].wake, flight.wake))
@@ -596,7 +649,7 @@ def solve_wave(
 
     rep = check_wave_feasibility(wave, trajs, env)
     seq_order = _realized_order(trajs)
-    cps_viol = _realized_cps_violations(trajs, fcfs_rank, cfg.cps)
+    cps_viol = _realized_cps_violations(trajs, fcfs_rank, cfg.cps, rwy_of)
     if cps_viol:
         rep = replace(
             rep,

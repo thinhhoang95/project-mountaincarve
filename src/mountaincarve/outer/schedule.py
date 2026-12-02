@@ -26,7 +26,7 @@ class Phase1Config:
     """Configuration for the two-stage Phase 1 outer loop (plan §4.1, §5)."""
 
     # Stage 1: Annealed exploration (heuristic continuation)
-    explore_iters: int = 10
+    explore_iters: int = 14
     stage_a_frac: float = 0.25  # first ~25% of explore iters have lam ~ 0
     sigma_start_nm: float = 4.0
     sigma_end_nm: float = 0.5

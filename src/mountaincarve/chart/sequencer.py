@@ -32,6 +32,7 @@ from mountaincarve.env import (
     ArrivalFlight,
     ArrivalWave,
     FeasibilityReport,
+    RunwaySpec,
     TmaEnvironment,
     Trajectory4D,
     check_faf_gate,
@@ -39,6 +40,11 @@ from mountaincarve.env import (
     check_trajectory_against_scheduled,
     check_wave_feasibility,
     count_crossings_against,
+    env_is_multi_runway,
+    env_runway_ident,
+    env_runway_spec,
+    env_same_runway,
+    env_stream_key,
     flight_ops_cost,
     wave_occupancy,
     wave_ops_cost,
@@ -169,24 +175,62 @@ def entry_offset_nm(flight: ArrivalFlight, branch: ChartBranch) -> float:
     return math.hypot(flight.entry_x_nm - if_node.x_nm, flight.entry_y_nm - if_node.y_nm)
 
 
+def _entry_prefix(
+    entry: WaypointNode, nodes: tuple[WaypointNode, ...], offset_nm: float
+) -> tuple[WaypointNode, ...]:
+    """Build the on-chart entry prefix preserving RF tangency when ``nodes[2]`` is an RF arc.
+
+    When a flight enters offset from the charted IF ``nodes[0]`` and ``nodes[0] -> nodes[1]``
+    is the tangent entry leg into an RF arc ``nodes[2]``, replacing ``nodes[0]`` directly
+    with ``entry`` rotates the inbound leg and breaks RF tangency in Strangetide. Instead,
+    project ``entry`` forward onto ``nodes[0] -> nodes[1]`` at a smooth ~30 deg intercept
+    so ``EINT -> nodes[1]`` stays collinear with the charted tangent leg.
+    """
+    if offset_nm <= 0.15 or len(nodes) < 3 or nodes[2].kind != "RF":
+        return (entry,)
+    n0, n1 = nodes[0], nodes[1]
+    vx, vy = n1.x_nm - n0.x_nm, n1.y_nm - n0.y_nm
+    seg_len = math.hypot(vx, vy)
+    if seg_len < 2.0:
+        return (entry,)
+    ux, uy = vx / seg_len, vy / seg_len
+    dx, dy = entry.x_nm - n0.x_nm, entry.y_nm - n0.y_nm
+    along = dx * ux + dy * uy
+    perp = abs(-dx * uy + dy * ux)
+    # Advance along n0->n1 for a ~30 deg intercept while keeping >= 2.5 NM straight before RF
+    min_rem = min(2.5, 0.4 * seg_len)
+    s_int = min(seg_len - min_rem, max(0.0, along + perp * math.sqrt(3.0)))
+    ix, iy = n0.x_nm + s_int * ux, n0.y_nm + s_int * uy
+    if math.hypot(ix - entry.x_nm, iy - entry.y_nm) < 0.5:
+        return (entry,)
+    return (entry, WaypointNode(ix, iy, kind="TF", ident="EINT"))
+
+
 def _routes_for_branch(
-    flight: ArrivalFlight, branch: ChartBranch, cfg: ChartSequencerConfig
+    flight: ArrivalFlight,
+    branch: ChartBranch,
+    cfg: ChartSequencerConfig,
+    *,
+    runway: RunwaySpec | None = None,
 ) -> list[_Route]:
     """On-chart node routes of ``branch`` for ``flight`` under the configured mode."""
     nodes = branch.nodes
     if len(nodes) < 3 or nodes[1].kind == "RF":
         return []
-    if entry_offset_nm(flight, branch) > cfg.entry_capture_nm:
+    off = entry_offset_nm(flight, branch)
+    if off > cfg.entry_capture_nm:
         return []
     entry = _entry_node(flight)
-    routes = [_Route((entry, *nodes[1:]), "full")]
+    head = _entry_prefix(entry, nodes, off)
+    routes = [_Route((*head, *nodes[1:]), "full")]
 
     anchor = _anchor_index(nodes)
     if anchor < 2:  # no upstream waypoint to leave at
         return routes
     # Turn-ins are only offered if the charted geometry into JOIN is legal.
     join_in = math.degrees(leg_heading(nodes[-3], nodes[-2], at_end=True))
-    if _angle_diff_deg(join_in, 0.0) > cfg.max_join_angle_deg + 1e-6:
+    rwy_course_deg = math.degrees(runway.course_rad) if runway is not None else 0.0
+    if _angle_diff_deg(join_in, rwy_course_deg) > cfg.max_join_angle_deg + 1e-6:
         return routes
     out_heading = _leave_heading_deg(nodes, anchor)
     a = nodes[anchor]
@@ -205,7 +249,7 @@ def _routes_for_branch(
         nd = nodes[k]
         if _legal(nd.x_nm, nd.y_nm):
             node_routes.append(
-                _Route((entry, *nodes[1 : k + 1], *tail), "node", turn_in_node=nd.ident)
+                _Route((*head, *nodes[1 : k + 1], *tail), "node", turn_in_node=nd.ident)
             )
 
     if cfg.turn_in_mode == "turn_in_node":
@@ -236,7 +280,7 @@ def _routes_for_branch(
         turn = WaypointNode(px, py, kind="TF", ident="TURNIN")
         dist_routes.append(
             _Route(
-                (entry, *nodes[1:best_i], turn, *tail),
+                (*head, *nodes[1:best_i], turn, *tail),
                 "distance",
                 turn_in_leg=leg,
                 turn_in_fraction=float(frac),
@@ -246,7 +290,11 @@ def _routes_for_branch(
 
 
 def chart_levers_for_flight(
-    flight: ArrivalFlight, branches: list[ChartBranch], cfg: ChartSequencerConfig
+    flight: ArrivalFlight,
+    branches: list[ChartBranch],
+    cfg: ChartSequencerConfig,
+    *,
+    runway: RunwaySpec | None = None,
 ) -> list[tuple[ChartLever, tuple[WaypointNode, ...]]]:
     """Enumerate on-chart ``(lever, nodes)`` pairs (route x CAS) for one flight."""
     if cfg.turn_in_mode not in _TURN_IN_MODES:
@@ -254,7 +302,7 @@ def chart_levers_for_flight(
     out: list[tuple[ChartLever, tuple[WaypointNode, ...]]] = []
     for br in branches:
         off = entry_offset_nm(flight, br)
-        for r in _routes_for_branch(flight, br, cfg):
+        for r in _routes_for_branch(flight, br, cfg, runway=runway):
             for cas in CHART_CAS_OPTIONS_KT:
                 lever = ChartLever(
                     branch_id=br.branch_id,
@@ -302,30 +350,46 @@ def _no_lever_reason(
     )
 
 
-def _compatible_chart_assignment(levers, flights, ranks, nom_times, env, cps):
+def _compatible_chart_assignment(levers, flights, ranks, nom_times, env, cps, rwy_of=None):
     """Exact feasibility recovery over the finite set of verified chart levers.
 
     Pick the aircraft with the smallest remaining domain. A choice removes every
     incompatible option for each other flight. Pair checks are memoized. Only a
-    complete assignment satisfying realized CPS is returned.
+    complete assignment satisfying realized per-runway CPS is returned.
     """
     from functools import lru_cache
+
+    multi_rwy = rwy_of is not None and len(set(rwy_of.values())) > 1
 
     @lru_cache(maxsize=None)
     def compatible(fid, i, other, j):
         tr, prev = levers[fid][i][1], levers[other][j][1]
-        lead, follow = (fid, other) if tr.faf_time_s < prev.faf_time_s else (other, fid)
-        if abs(tr.faf_time_s-prev.faf_time_s) < env.time_sep(flights[lead].wake,flights[follow].wake)-FAF_SPACING_TOL_S:
-            return False
+        if env_same_runway(env, flights[fid].runway, flights[other].runway):
+            lead, follow = (fid, other) if tr.faf_time_s < prev.faf_time_s else (other, fid)
+            if abs(tr.faf_time_s-prev.faf_time_s) < env.time_sep(flights[lead].wake,flights[follow].wake)-FAF_SPACING_TOL_S:
+                return False
         return check_trajectory_against_scheduled(
             tr, flights[fid].wake, [(prev, flights[other].wake)], env, require_on_chart=True)[0]
+
+    def _cps_ok(tm):
+        if not multi_rwy:
+            order = sorted(tm, key=lambda fid: (tm[fid].faf_time_s, fid))
+            return not any(abs(pos - ranks[fid]) > cps for pos, fid in enumerate(order, 1))
+        by_rwy: dict[str, list[str]] = {}
+        for fid in tm:
+            by_rwy.setdefault(rwy_of[fid], []).append(fid)
+        for fids in by_rwy.values():
+            order = sorted(fids, key=lambda fid: (tm[fid].faf_time_s, fid))
+            if any(abs(pos - ranks[fid]) > cps for pos, fid in enumerate(order, 1)):
+                return False
+        return True
 
     def search(chosen, domains):
         if not domains:
             tm = {fid: levers[fid][i][1] for fid,i in chosen.items()}
-            order = sorted(tm, key=lambda fid:(tm[fid].faf_time_s,fid))
-            if any(abs(pos-ranks[fid]) > cps for pos,fid in enumerate(order,1)):
+            if not _cps_ok(tm):
                 return None
+            order = sorted(tm, key=lambda fid:(tm[fid].faf_time_s,fid))
             lv = {fid: levers[fid][i][0] for fid,i in chosen.items()}
             return _ChartBeamState(order, tm, lv, 0, 0, {})
         fid = min(domains, key=lambda f:len(domains[f]))
@@ -362,8 +426,15 @@ def solve_wave_on_chart(
         raise ValueError(f"unknown turn_in_mode {cfg.turn_in_mode!r}; expected {_TURN_IN_MODES}")
     noms = sim.get_wave_nominals(wave)
     flights_by_id = {f.flight_id: f for f in wave.flights}
+    rwy_of = {fid: env_runway_ident(env, f.runway) for fid, f in flights_by_id.items()}
     fcfs_ids = sorted(flights_by_id.keys(), key=lambda fid: (noms[fid].t_nom_s, fid))
-    fcfs_rank = {fid: idx + 1 for idx, fid in enumerate(fcfs_ids)}
+    fcfs_rank: dict[str, int] = {}
+    by_rwy_counts: dict[str, int] = {}
+    for fid in fcfs_ids:
+        r = rwy_of[fid]
+        by_rwy_counts[r] = by_rwy_counts.get(r, 0) + 1
+        fcfs_rank[fid] = by_rwy_counts[r]
+    multi_rwy = len(by_rwy_counts) > 1
     nom_times = {fid: noms[fid].t_nom_s for fid in fcfs_ids}
     nom_fuel_cost = {
         fid: env.cost_weights.w_fuel * max(0.0, noms[fid].nominal_traj.fuel_kg)
@@ -379,8 +450,9 @@ def solve_wave_on_chart(
     total_sims = 0
     for fid in fcfs_ids:
         f = flights_by_id[fid]
-        brs = chart.branches_for(f.entry_fix)
-        levers = chart_levers_for_flight(f, brs, cfg)
+        rwy = env_runway_spec(env, f.runway)
+        brs = chart.branches_for(f.entry_fix, f.runway if env_is_multi_runway(env) else None)
+        levers = chart_levers_for_flight(f, brs, cfg, runway=rwy)
         kept: list[tuple[ChartLever, Trajectory4D]] = []
         n_reached = 0
         rejections: list[str] = []
@@ -392,7 +464,7 @@ def solve_wave_on_chart(
                 if not (tr.strangetide_feasible and tr.reached_gate):
                     continue
                 n_reached += 1
-                errs = check_faf_gate(tr, env.faf_gate)
+                errs = check_faf_gate(tr, rwy.faf_gate, runway=rwy)
                 errs += [f"keep-out {k}" for k in check_keep_outs(tr, env.keep_outs)]
                 if errs:
                     rejections.append(f"{lv.branch_id}/{lv.kind}@{lv.cas_kt:.0f}kt {errs[0]}")
@@ -402,16 +474,43 @@ def solve_wave_on_chart(
         if not kept and fail_reason is None:
             fail_reason = _no_lever_reason(f, brs, cfg, len(levers), n_reached, rejections)
 
+    def _same_rwy_sep(sched_ids: list[str], trajs_map: dict[str, Trajectory4D], fid: str) -> float:
+        r = rwy_of[fid]
+        wake = flights_by_id[fid].wake
+        return separation_time(
+            (trajs_map[pid].faf_time_s, env.time_sep(flights_by_id[pid].wake, wake))
+            for pid in sched_ids
+            if rwy_of[pid] == r
+        )
+
+    def _eligible_for_state(state: _ChartBeamState, step: int) -> list[str]:
+        if not multi_rwy:
+            return cps_candidates(step, state.unscheduled, cfg.cps)
+        best_rwy: tuple[float, str, list[str]] | None = None
+        for r in sorted({rwy_of[fid] for fid in state.unscheduled}):
+            step_r = 1 + sum(1 for pid in state.scheduled_ids if rwy_of[pid] == r)
+            unsched_r = {fid: rank for fid, rank in state.unscheduled.items() if rwy_of[fid] == r}
+            cands_r = cps_candidates(step_r, unsched_r, cfg.cps)
+            if not cands_r:
+                return []
+            t_earliest = min(
+                max(
+                    _same_rwy_sep(state.scheduled_ids, state.trajs, fid),
+                    nom_times[fid],
+                )
+                for fid in cands_r
+            )
+            key = (t_earliest, r, cands_r)
+            if best_rwy is None or key[:2] < best_rwy[:2]:
+                best_rwy = key
+        return best_rwy[2] if best_rwy is not None else []
+
     def _heuristic(
         sched_ids: list[str], trajs_map: dict[str, Trajectory4D], unsched: dict[str, int]
     ) -> float | None:
         h = 0.0
         for uid in unsched:
-            uf = flights_by_id[uid]
-            t_sep_u = separation_time(
-                (trajs_map[pid].faf_time_s, env.time_sep(flights_by_id[pid].wake, uf.wake))
-                for pid in sched_ids
-            )
+            t_sep_u = _same_rwy_sep(sched_ids, trajs_map, uid)
             cands_u = flight_levers[uid]
             if t_sep_u - FAF_SPACING_TOL_S > max(tr.faf_time_s for _, tr in cands_u):
                 return None
@@ -428,7 +527,7 @@ def solve_wave_on_chart(
         next_beam: list[_ChartBeamState] = []
         causes: list[str] = []
         for state in beam:
-            eligible = cps_candidates(step, state.unscheduled, cfg.cps)
+            eligible = _eligible_for_state(state, step)
             if not eligible:
                 causes.append(f"CPS constraint leaves no eligible flight (cps={cfg.cps})")
                 continue
@@ -438,14 +537,7 @@ def solve_wave_on_chart(
             sched_trajs = [state.trajs[pid] for pid in state.scheduled_ids]
             for fid in eligible:
                 flight = flights_by_id[fid]
-                leaders = [
-                    (
-                        state.trajs[pid].faf_time_s,
-                        env.time_sep(flights_by_id[pid].wake, flight.wake),
-                    )
-                    for pid in state.scheduled_ids
-                ]
-                t_sep = separation_time(leaders)
+                t_sep = _same_rwy_sep(state.scheduled_ids, state.trajs, fid)
                 cands = flight_levers[fid]
                 t_min = min(tr.faf_time_s for _, tr in cands)
                 t_max = max(tr.faf_time_s for _, tr in cands)
@@ -459,7 +551,7 @@ def solve_wave_on_chart(
                 best: tuple[ChartLever, Trajectory4D, float] | None = None
                 last_conflict = ""
                 for lv, tr in cands:
-                    # lands after every placed leader: placement order == FAF order
+                    # lands after every placed same-runway leader: placement order == FAF order
                     if tr.faf_time_s < t_sep - FAF_SPACING_TOL_S:
                         continue
                     ok, why = check_trajectory_against_scheduled(
@@ -475,6 +567,7 @@ def solve_wave_on_chart(
                             sched_trajs,
                             vertical_thresh_ft=env.vertical_sep_ft,
                             exclude_final_nm=cross_excl_nm,
+                            env=env,
                         )
                     fc = flight_ops_cost(tr, nom_times[fid], env.cost_weights, n_cross)
                     if best is None or fc < best[2]:
@@ -516,8 +609,9 @@ def solve_wave_on_chart(
         beam = next_beam[: cfg.beam_width]
 
     if not beam and flight_levers and all(flight_levers.values()):
-        recovered = _compatible_chart_assignment(flight_levers, flights_by_id, fcfs_rank,
-                                                 nom_times, env, cfg.cps)
+        recovered = _compatible_chart_assignment(
+            flight_levers, flights_by_id, fcfs_rank, nom_times, env, cfg.cps, rwy_of=rwy_of
+        )
         if recovered is not None:
             beam = [recovered]
         elif fail_reason:
@@ -641,71 +735,83 @@ def build_hand_designed_merge_chart(
     *,
     name: str = "hand_designed_merge",
 ) -> ProcedureChart:
-    """Reference human baseline: two-stream merge, nominal + trombone bypass (plan §6 M1)."""
-    # Compute median entry coordinates per stream from the waves
-    by_fix: dict[str, list[tuple[float, float]]] = {}
+    """Reference human baseline: merge chart with nominal + trombone bypass per stream/runway."""
+    # Compute median entry coordinates per (entry_fix, runway) stream from the waves
+    by_fix: dict[tuple[str, str], list[tuple[float, float]]] = {}
     for w in waves:
         for f in w.flights:
-            by_fix.setdefault(f.entry_fix, []).append((f.entry_x_nm, f.entry_y_nm))
+            rwy_id = f.runway if env_is_multi_runway(env) else ""
+            by_fix.setdefault((f.entry_fix, rwy_id), []).append((f.entry_x_nm, f.entry_y_nm))
 
-    s_fin = max(6.0, env.faf_gate.min_stabilized_nm + 1.0)
     branches: list[ChartBranch] = []
-    for fix, pts in sorted(by_fix.items()):
-        mx = float(np.median([p[0] for p in pts]))
-        my = float(np.median([p[1] for p in pts]))
+    for (fix, rwy_id), pts in sorted(by_fix.items()):
+        rwy = env_runway_spec(env, rwy_id)
+        skey = env_stream_key(env, fix, rwy_id)
+        s_fin = max(6.0, rwy.faf_gate.min_stabilized_nm + 1.0)
+        lpts = [rwy.to_local(x, y) for x, y in pts]
+        mx = float(np.median([p[0] for p in lpts]))
+        my = float(np.median([p[1] for p in lpts]))
         side = 1.0 if my >= 0.0 else -1.0
+
+        def _gnode(lx: float, ly: float, kind: str = "TF", ident: str = "") -> WaypointNode:
+            gx, gy = rwy.to_global(lx, ly)
+            return WaypointNode(gx, gy, kind=kind, ident=ident)
 
         # Nominal feeder -> shared 30-deg intercept -> stabilized final
         if mx > -s_fin:
             # Downwind stream (e.g. SW): downwind -> base -> 30-deg intercept -> final
             nom_nodes = (
-                WaypointNode(mx, my, kind="IF", ident=f"{fix}0"),
-                WaypointNode(-s_fin - 10.0, side * 14.0, kind="TF", ident=f"{fix}DW"),
-                WaypointNode(-s_fin - 4.5, side * 2.5, kind="TF", ident=f"{fix}IN"),
-                WaypointNode(-s_fin, 0.0, kind="TF", ident="JOIN"),
-                WaypointNode(0.0, 0.0, kind="TF", ident="FAF"),
+                _gnode(mx, my, kind="IF", ident=f"{skey}0"),
+                _gnode(-s_fin - 10.0, side * 14.0, kind="TF", ident=f"{skey}DW"),
+                _gnode(-s_fin - 4.5, side * 2.5, kind="TF", ident=f"{skey}IN"),
+                _gnode(-s_fin, 0.0, kind="TF", ident="JOIN"),
+                _gnode(0.0, 0.0, kind="TF", ident="FAF"),
             )
             ext_nodes = (
-                WaypointNode(mx, my, kind="IF", ident=f"{fix}E0"),
-                WaypointNode(-s_fin - 18.0, side * 17.0, kind="TF", ident=f"{fix}EDW"),
-                WaypointNode(-s_fin - 10.5, side * 2.5, kind="TF", ident=f"{fix}EIN"),
-                WaypointNode(-s_fin - 6.0, 0.0, kind="TF", ident="JOIN"),
-                WaypointNode(0.0, 0.0, kind="TF", ident="FAF"),
+                _gnode(mx, my, kind="IF", ident=f"{skey}E0"),
+                _gnode(-s_fin - 18.0, side * 17.0, kind="TF", ident=f"{skey}EDW"),
+                _gnode(-s_fin - 10.5, side * 2.5, kind="TF", ident=f"{skey}EIN"),
+                _gnode(-s_fin - 6.0, 0.0, kind="TF", ident="JOIN"),
+                _gnode(0.0, 0.0, kind="TF", ident="FAF"),
             )
         else:
             # Direct upstream feeder (e.g. NW): direct 30-deg merge + 1 standardized bypass
             # (a dogleg ahead of the entry that joins the final 6 NM further out).
             nom_nodes = (
-                WaypointNode(mx, my, kind="IF", ident=f"{fix}0"),
-                WaypointNode(-s_fin - 4.5, side * 2.5, kind="TF", ident=f"{fix}IN"),
-                WaypointNode(-s_fin, 0.0, kind="TF", ident="JOIN"),
-                WaypointNode(0.0, 0.0, kind="TF", ident="FAF"),
+                _gnode(mx, my, kind="IF", ident=f"{skey}0"),
+                _gnode(-s_fin - 4.5, side * 2.5, kind="TF", ident=f"{skey}IN"),
+                _gnode(-s_fin, 0.0, kind="TF", ident="JOIN"),
+                _gnode(0.0, 0.0, kind="TF", ident="FAF"),
             )
             ein_x, ein_y = -s_fin - 10.5, side * 2.5
             ext_nodes = ()
             # Offset away from the FAF unless that side enters a keep-out and the other does not.
-            radius = max(min_turn_radius_nm(f.entry_cas_kt, f.entry_alt_ft)
-                         for w in waves for f in w.flights if f.entry_fix == fix)
+            radius = max(
+                min_turn_radius_nm(f.entry_cas_kt, f.entry_alt_ft)
+                for w in waves
+                for f in w.flights
+                if f.entry_fix == fix and (not rwy_id or f.runway == rwy_id)
+            )
             origin = WaypointNode(mx, my, "IF")
-            first = tangent_final(mx, my, env.faf_gate.min_stabilized_nm, radius)[0]
+            first = tangent_final(mx, my, rwy.faf_gate.min_stabilized_nm, radius)[0]
             entry_course = leg_heading(origin, first)
             for toward_faf in (False, True):
                 d1_x, d1_y = _bypass_dogleg_fix(mx, my, ein_x, ein_y, toward_faf=toward_faf,
                                                 initial_course=entry_course, radius_nm=radius)
                 cand = (
-                    WaypointNode(mx, my, kind="IF", ident=f"{fix}E0"),
-                    WaypointNode(d1_x, d1_y, kind="TF", ident=f"{fix}D1"),
-                    WaypointNode(ein_x, ein_y, kind="TF", ident=f"{fix}EIN"),
-                    WaypointNode(-s_fin - 6.0, 0.0, kind="TF", ident="JOIN"),
-                    WaypointNode(0.0, 0.0, kind="TF", ident="FAF"),
+                    _gnode(mx, my, kind="IF", ident=f"{skey}E0"),
+                    _gnode(d1_x, d1_y, kind="TF", ident=f"{skey}D1"),
+                    _gnode(ein_x, ein_y, kind="TF", ident=f"{skey}EIN"),
+                    _gnode(-s_fin - 6.0, 0.0, kind="TF", ident="JOIN"),
+                    _gnode(0.0, 0.0, kind="TF", ident="FAF"),
                 )
                 ext_nodes = ext_nodes or cand
-                probe = ChartBranch(branch_id=f"{fix}_EXT", entry_fix=fix, nodes=cand)
+                probe = ChartBranch(branch_id=f"{skey}_EXT", entry_fix=fix, nodes=cand, runway=rwy_id)
                 if not any(v.kind == "keep_out" for v in validate_branch(probe, env)):
                     ext_nodes = cand
                     break
-        branches.append(ChartBranch(branch_id=f"{fix}_NOM", entry_fix=fix, nodes=nom_nodes))
-        branches.append(ChartBranch(branch_id=f"{fix}_EXT", entry_fix=fix, nodes=ext_nodes))
+        branches.append(ChartBranch(branch_id=f"{skey}_NOM", entry_fix=fix, nodes=nom_nodes, runway=rwy_id))
+        branches.append(ChartBranch(branch_id=f"{skey}_EXT", entry_fix=fix, nodes=ext_nodes, runway=rwy_id))
 
     chart = ProcedureChart(name=name, branches=tuple(branches))
     # Same geometry validator as extracted charts, so both are reported on equal terms.

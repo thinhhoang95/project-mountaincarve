@@ -48,10 +48,12 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    abi = f"cp{sys.version_info.major}{sys.version_info.minor}"
-    if not any((staged / "strangetide").glob(f"_core.{abi}-*")):
+    # EXT_SUFFIX is the platform's own extension name for this interpreter, e.g.
+    # ".cp313-win_amd64.pyd" (Windows) or ".cpython-313-darwin.so" (macOS).
+    core = "_core" + sysconfig.get_config_var("EXT_SUFFIX")
+    if not (staged / "strangetide" / core).is_file():
         print(
-            f"warning: no _core.{abi}-* extension in {staged / 'strangetide'}; "
+            f"warning: no {core} extension in {staged / 'strangetide'}; "
             "it was built for a different Python",
             file=sys.stderr,
         )
