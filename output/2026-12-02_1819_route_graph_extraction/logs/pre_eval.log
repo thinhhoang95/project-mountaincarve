@@ -1,0 +1,7 @@
+[eval] north_triple_graph: train 14/14, held-out 15/16 in 148s
+north_triple_graph train [('train_burst_00_KDFW_36L_35C_35R_w015_burst', True, 3834), ('train_burst_01_KDFW_36L_35C_35R_w042_burst', True, 3781), ('train_burst_02_KDFW_36L_35C_35R_w047_burst', True, 4277), ('train_burst_03_KDFW_36L_35C_35R_w005_burst', True, 4494), ('train_burst_04_KDFW_36L_35C_35R_w024_burst', True, 4282), ('train_burst_05_KDFW_36L_35C_35R_w002_nominal', True, 3677), ('train_burst_06_KDFW_36L_35C_35R_w009_nominal', True, 3018), ('train_nom_00_KDFW_36L_35C_35R_w020_nominal', True, 3414), ('train_nom_01_KDFW_36L_35C_35R_w022_nominal', True, 3402), ('train_nom_02_KDFW_36L_35C_35R_w037_nominal', True, 2746), ('train_nom_03_KDFW_36L_35C_35R_w039_nominal', True, 3475), ('train_nom_04_KDFW_36L_35C_35R_w045_nominal', True, 3386), ('train_nom_05_KDFW_36L_35C_35R_w034_nominal', True, 4149), ('train_nom_06_KDFW_36L_35C_35R_w016_nominal', True, 2710)]
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Volumes-CrucialX-project-mountaincarve/8551d520-88ff-46ac-b245-1a939d4a78a6/scratchpad/pre_eval.py", line 22, in <module>
+    print(ch.name, part, [(r["wave_id"], r["complete"], round(r["j_ops"])) for r in ev[part]["records"]], flush=True)
+                                                        ~~~~~^^^^^^^^^^^^
+OverflowError: cannot convert float infinity to integer

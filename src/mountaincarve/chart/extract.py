@@ -132,6 +132,25 @@ class TransitionGraph:
 
 
 @dataclass(frozen=True)
+class StretchVariant:
+    """One charted delay-absorbing alternative of a branch (plan §4.2, route graph).
+
+    ``nodes`` is a complete IF -> FAF route that shares the branch's IF and upstream fixes and
+    differs only by the delay element: ``leg`` (fly a charted leg from the entry and turn in
+    at ``fraction`` of its length; a second leg of the same entry is ``leg2``), ``trombone``
+    (join the final ``fraction`` of the way out along the extended centerline), ``dogleg``
+    (one offset fix at ``fraction`` of its maximum offset) or ``hold`` (``fraction`` = number
+    of racetrack circuits).
+    """
+
+    ident: str
+    kind: str  # "leg" | "trombone" | "dogleg" | "hold"
+    fraction: float
+    nodes: tuple[WaypointNode, ...]
+    extra_nm: float = 0.0
+
+
+@dataclass(frozen=True)
 class ChartBranch:
     """One discrete arrival route branch (IF -> TF/RF legs -> JOIN -> FAF)."""
 
@@ -146,6 +165,8 @@ class ChartBranch:
     max_dev_nm: float = math.nan  # max lateral deviation of fitted path from source centerline
     turn_support: float = math.nan  # fraction of fitted-path turn triples seen in tg
     runway: str = ""  # target runway ident (empty = env's default/single runway)
+    # Charted delay elements of this branch (route-graph extraction only; empty otherwise).
+    stretch: tuple[StretchVariant, ...] = ()
 
     @property
     def n_legs(self) -> int:
@@ -198,6 +219,9 @@ class ProcedureChart:
     pruning_log: tuple[PruningDecision, ...] = ()
     unassigned: tuple[UnassignedFlight, ...] = ()
     validation: tuple[str, ...] = ()
+    # ``chart.graph.RouteGraph`` when the chart was compiled from a route graph (each branch is
+    # then a view of one itinerary); ``None`` for branch-list and hand-designed charts.
+    graph: Any = None
 
     def branches_for(self, entry_fix: str, runway: str | None = None) -> list[ChartBranch]:
         if not runway:
@@ -220,6 +244,7 @@ class ProcedureChart:
             pruning_log=self.pruning_log,
             unassigned=self.unassigned,
             validation=self.validation,
+            graph=self.graph,
         )
 
 

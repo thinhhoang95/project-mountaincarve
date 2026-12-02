@@ -1,0 +1,12 @@
+[graph] north_triple: 15 itineraries, 33 edges, 267 NM in 22s
+[eval] north_triple_graph: train 14/14, held-out 16/16 in 46s
+[eval] north_triple_graph_pruned: train 14/14, held-out 15/16 in 31s
+[eval] north_triple_graph_no_tiers: train 14/14, held-out 16/16 in 42s
+[eval] north_triple_graph_base_only: train 1/14, held-out 2/16 in 7s
+[report] /Volumes/CrucialX/project-mountaincarve/output/2026-12-02_1819_route_graph_extraction/exp01_north_triple_route_graph.md
+  PASS  Training completions kept: 14/14 (branch list 14/14)
+  PASS  Held-out completions kept: 16/16 (branch list 13/16); lost: none; gained: test_burst_01_KDFW_36L_35C_35R_w044_burst, test_nom_06_KDFW_36L_35C_35R_w023_nominal, test_nom_07_KDFW_36L_35C_35R_w041_nominal
+  FAIL  Worst-wave `J_ops` increase, training: +15.7% over 14 paired waves
+  PASS  Worst-wave `J_ops` increase, held-out: -0.5% over 13 paired waves
+  PASS  Merge-eligible duplicate runs: 0
+  PASS  Same graph for shuffled input order: 3/3 identical (geometry, fix names, altitude windows and delay geometry, before the training replay)

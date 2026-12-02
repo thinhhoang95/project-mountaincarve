@@ -4,8 +4,21 @@
     {
       "name": "monitor",
       "runtimeExecutable": "powershell",
-      "runtimeArgs": ["-NoProfile", "-Command", ". .\\scripts\\env.ps1 | Out-Null; uv run --no-sync python -m mountaincarve.monitor --root output --port 8765"],
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        ". .\\scripts\\env.ps1 | Out-Null; uv run --no-sync python -m mountaincarve.monitor --root output --port 8765"
+      ],
       "port": 8765
+    },
+    {
+      "name": "monitor-macos",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "source scripts/env.sh >/dev/null 2>&1; uv run --no-sync python -m mountaincarve.monitor --root output --port 8766"
+      ],
+      "port": 8766
     }
   ]
 }

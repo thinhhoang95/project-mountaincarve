@@ -55,7 +55,7 @@ from mountaincarve.inner.simulator import StrangetideSimulator, WaypointNode, le
 
 TurnInMode = Literal["turn_in_node", "turn_in_distance"]
 _TURN_IN_MODES: tuple[str, ...] = ("turn_in_node", "turn_in_distance")
-LeverKind = Literal["full", "node", "distance"]
+LeverKind = Literal["full", "node", "distance", "stretch"]
 
 CHART_CAS_OPTIONS_KT: tuple[float, ...] = (200.0, 220.0, 240.0, 260.0, 280.0)
 
@@ -91,6 +91,8 @@ class ChartLever:
     turn_in_node: str = ""  # ident of the charted node left at ("node" kind)
     turn_in_leg: str = ""  # "FROM->TO" idents of the designated leg ("distance" kind)
     turn_in_fraction: float | None = None  # fraction along ``turn_in_leg``
+    stretch_ident: str = ""  # ``StretchVariant.ident`` flown ("stretch" kind)
+    stretch_kind: str = ""  # "leg" | "trombone" | "dogleg" | "hold"
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,8 @@ class _Route:
     turn_in_node: str = ""
     turn_in_leg: str = ""
     turn_in_fraction: float | None = None
+    stretch_ident: str = ""
+    stretch_kind: str = ""
 
 
 def _heading_deg(x0: float, y0: float, x1: float, y1: float) -> float:
@@ -223,6 +227,19 @@ def _routes_for_branch(
     entry = _entry_node(flight)
     head = _entry_prefix(entry, nodes, off)
     routes = [_Route((*head, *nodes[1:]), "full")]
+    # Charted delay elements (route-graph charts): each variant is a complete on-chart route.
+    for var in getattr(branch, "stretch", ()):
+        if len(var.nodes) < 3 or var.nodes[1].kind == "RF":
+            continue
+        routes.append(
+            _Route(
+                (*_entry_prefix(entry, var.nodes, off), *var.nodes[1:]),
+                "stretch",
+                turn_in_fraction=float(var.fraction),
+                stretch_ident=var.ident,
+                stretch_kind=var.kind,
+            )
+        )
 
     anchor = _anchor_index(nodes)
     if anchor < 2:  # no upstream waypoint to leave at
@@ -312,6 +329,8 @@ def chart_levers_for_flight(
                     turn_in_node=r.turn_in_node,
                     turn_in_leg=r.turn_in_leg,
                     turn_in_fraction=r.turn_in_fraction,
+                    stretch_ident=r.stretch_ident,
+                    stretch_kind=r.stretch_kind,
                 )
                 out.append((lever, r.nodes))
     return out

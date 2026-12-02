@@ -47,4 +47,4 @@ MM are reported as stages `retry_1` / `retry_2` (wave events only, no snapshot).
 
 Structural offset tokens appear in the plan with their signed distance and along-track fraction.
 
-Chart snapshots include transition and turn support, unassigned flights and geometry findings. The monitored runner records chart-only replay failures and off-chart counts in their own table. Flight rows expose the frozen reference time.
+Chart snapshots include transition and turn support, unassigned flights and geometry findings. For a route-graph chart they also carry the graph (fixes, edges, itineraries, delay elements) and each branch's delay variants; the map draws delay elements dashed and labels entry, merge and diverge fixes once, and the Phase 2 panel lists edges and delay elements. The monitored runner records chart-only replay failures and off-chart counts in their own table. Flight rows expose the frozen reference time.

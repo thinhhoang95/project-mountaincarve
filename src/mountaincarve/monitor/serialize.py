@@ -277,7 +277,7 @@ def topology_view(
 
 
 def chart_view(chart: Any) -> dict[str, Any]:
-    """``ProcedureChart`` -> branches (nodes incl. RF centers), pruning log."""
+    """``ProcedureChart`` -> branches (nodes incl. RF centers, delay variants), route graph, pruning log."""
     branches = []
     for b in chart.branches:
         branches.append(
@@ -293,12 +293,22 @@ def chart_view(chart: Any) -> dict[str, Any]:
                 "turn_support": clean(getattr(b, "turn_support", None)),
                 "n_legs": b.n_legs,
                 "nodes": [clean(n) for n in b.nodes],
+                "stretch": [
+                    {
+                        "ident": v.ident,
+                        "kind": v.kind,
+                        "extra_nm": clean(v.extra_nm),
+                        "nodes": [clean(n) for n in v.nodes],
+                    }
+                    for v in getattr(b, "stretch", ())
+                ],
             }
         )
     return {
         "name": chart.name,
         "branch_count": chart.branch_count,
         "branches": branches,
+        "graph": clean(getattr(chart, "graph", None)),
         "validation": clean(getattr(chart, "validation", ())),
         "unassigned": clean(getattr(chart, "unassigned", ())),
         "pruning_log": [clean(p) for p in getattr(chart, "pruning_log", ())],

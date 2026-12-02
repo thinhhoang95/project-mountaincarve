@@ -336,15 +336,30 @@ function drawMap(snap) {
   // --- Phase 2 chart
   const chart = S.chartSel ? S.charts.get(S.chartSel) : null;
   if ($("ov-chart").checked && chart) {
+    const graph = chart.chart.graph; let nDelay = 0;
+    // delay elements (stretch legs, holds): thin dashed, under the base routes
+    ctx.strokeStyle = css("--s7"); ctx.lineWidth = 1.2; ctx.globalAlpha = 0.6; ctx.setLineDash([5, 4]);
+    for (const b of chart.chart.branches) for (const v of b.stretch || []) { nDelay++; poly(branchPolyline(v.nodes), false); ctx.stroke(); }
+    ctx.setLineDash([]);
     ctx.strokeStyle = css("--s7"); ctx.fillStyle = css("--s7"); ctx.lineWidth = 3; ctx.globalAlpha = 0.85;
     for (const b of chart.chart.branches) {
       const pts = branchPolyline(b.nodes); poly(pts, false); ctx.stroke();
       for (const n of b.nodes) { const [a, c] = T.pt(n.x_nm, n.y_nm); ctx.beginPath(); ctx.arc(a, c, n.kind === "IF" ? 5 : 3.5, 0, 2 * Math.PI); ctx.fill(); }
+      if (graph) continue; // a route graph labels its fixes once, below
       const [a, c] = T.pt(b.nodes[0].x_nm, b.nodes[0].y_nm); ctx.globalAlpha = 1; ctx.fillStyle = css("--text-primary"); ctx.font = "600 11px system-ui";
       ctx.fillText(`${b.branch_id} (n=${b.support_count})`, a + 7, c - 6); ctx.fillStyle = css("--s7"); ctx.globalAlpha = 0.85; ctx.font = "10px system-ui";
     }
+    if (graph) {
+      ctx.globalAlpha = 1; ctx.fillStyle = css("--text-primary");
+      for (const n of graph.nodes) {
+        if (!["entry", "merge", "diverge"].includes(n.role)) continue;
+        const [a, c] = T.pt(n.x_nm, n.y_nm); ctx.font = n.role === "entry" ? "600 11px system-ui" : "10px system-ui";
+        ctx.fillText(n.ident, a + 7, c - 6);
+      }
+    }
     ctx.globalAlpha = 1;
-    legend.push(`<div class="swatches"><span class="sw"><i style="background:${css("--s7")};height:4px"></i>chart ${esc(chart.label)} · ${chart.chart.branch_count} branches</span></div>`);
+    const what = graph ? `${chart.chart.branch_count} itineraries on ${graph.edges.length} edges` : `${chart.chart.branch_count} branches`;
+    legend.push(`<div class="swatches"><span class="sw"><i style="background:${css("--s7")};height:4px"></i>chart ${esc(chart.label)} · ${what}</span>${nDelay ? `<span class="sw"><i style="background:repeating-linear-gradient(90deg,${css("--s7")} 0 4px,transparent 4px 7px)"></i>delay elements (dashed)</span>` : ""}</div>`);
   }
   $("map-legend").innerHTML = legend.join("") || '<span class="muted">no data yet</span>';
   $("map-legend").hidden = !legend.length;
@@ -736,6 +751,14 @@ async function renderP2() {
     html += `<h3>Branches of ${esc(c.label)} (${esc(c.chart.name)})</h3><div class="table-wrap"><table class="data"><thead><tr><th>Branch</th><th>Entry fix</th><th class="num">Support</th><th class="num">Legs</th><th class="num">Median delay s</th><th>Nodes</th></tr></thead><tbody>` +
       c.chart.branches.map((b) => `<tr><td><code>${esc(b.branch_id)}</code></td><td><span class="dot" style="background:${fixColor(b.entry_fix)}"></span>${esc(b.entry_fix)}</td><td class="num">${b.support_count}</td><td class="num">${b.n_legs}</td><td class="num">${fmt(b.median_delay_s, 0)}</td>
         <td class="mono">${esc(b.nodes.map((n) => `${n.kind}${n.ident ? ":" + n.ident : ""}(${fmt(n.x_nm)},${fmt(n.y_nm)})`).join(" → "))}</td></tr>`).join("") + "</tbody></table></div>";
+    if (c.chart.graph) {
+      const g = c.chart.graph; const len = g.edges.reduce((t, e) => t + e.length_nm, 0);
+      html += `<h3>Route graph</h3><p>${g.nodes.length} fixes, ${g.edges.length} edges, ${fmt(len, 0)} NM of edges, ${g.itineraries.length} itineraries, ${g.delay_elements.length} delay elements.</p>`;
+      html += `<div class="table-wrap"><table class="data"><thead><tr><th>Edge</th><th>Kind</th><th class="num">NM</th><th class="num">Training flights</th><th>Itineraries</th></tr></thead><tbody>` +
+        g.edges.map((e) => `<tr><td><code>${esc(e.edge_id)}</code></td><td>${esc(e.kind)}</td><td class="num">${fmt(e.length_nm)}</td><td class="num">${e.support}</td><td class="mono">${esc(e.itineraries.join(", "))}</td></tr>`).join("") + "</tbody></table></div>";
+      if (g.delay_elements.length) html += `<div class="table-wrap"><table class="data"><thead><tr><th>Delay element</th><th>Kind</th><th class="num">Variants</th><th class="num">Max extra NM</th></tr></thead><tbody>` +
+        g.delay_elements.map((d) => `<tr><td><code>${esc(d.element_id)}</code></td><td>${esc(d.kind)}</td><td class="num">${d.n_variants}</td><td class="num">${fmt(d.max_extra_nm)}</td></tr>`).join("") + "</tbody></table></div>";
+    }
     if (c.chart.pruning_log?.length) html += `<h3>Replay-gated pruning log</h3><ul>${c.chart.pruning_log.map((p) => `<li><code>${esc(p.branch_id)}</code> (${esc(p.entry_fix)}, support ${p.support_count}): ${p.pruned ? "<b>pruned</b>" : "kept"} - ${esc(p.reason)}</li>`).join("")}</ul>`;
   } else html += `<div class="empty">no Phase 2 chart logged yet (recorder.log_chart)</div>`;
   for (const t of m?.tables || []) {
